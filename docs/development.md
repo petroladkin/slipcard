@@ -136,8 +136,10 @@ know. On Linux, `slipcard --check` prints the path and what was read.
 
 ## macOS
 
-Needs macOS 14 or newer and Xcode 16 or newer (Swift 6). The app is a Swift
-package in `macos/`; Xcode is optional.
+The app runs on macOS 14 or newer. Building and testing it needs Xcode 26 or
+newer, or its command line tools: the tests do not compile with the Swift of
+Xcode 16. The app is a Swift package in `macos/`; the Xcode app itself is
+optional.
 
 ```sh
 cd macos
