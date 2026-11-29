@@ -43,7 +43,8 @@ To fix a missing sign-off: `git commit --amend -s`, or
 
 ## Continuous integration
 
-Every pull request into `dev` or `main` runs the workflow
+Every pull request into `dev` or `main`, and into an integration branch
+(`feature/...`) that collects the work of a milestone, runs the workflow
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Its three jobs must
 pass before the pull request can be merged:
 
