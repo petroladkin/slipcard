@@ -1,10 +1,12 @@
-# The checks every pull request into dev and main must pass. The same
-# commands run locally: see "Continuous integration" in CONTRIBUTING.md.
+# The checks every pull request into dev and main must pass, and every pull
+# request into an integration branch (feature/*) that collects a milestone's
+# work before it goes into dev. The same commands run locally: see
+# "Continuous integration" in CONTRIBUTING.md.
 name: CI
 
 on:
   pull_request:
-    branches: [dev, main]
+    branches: [dev, main, "feature/**"]
   # Runs on dev and main too, so that pull requests find their caches.
   push:
     branches: [dev, main]
