@@ -54,7 +54,7 @@ The pictures are from macOS, with a demo deck.
 You need Anki with the AnkiConnect add-on running (on the same computer by
 default), and a build of Slipcard.
 
-**macOS 14+** (Xcode 16 or its command line tools):
+**macOS 14+** (to build: Xcode 26 or its command line tools):
 
 ```sh
 git clone https://github.com/petroladkin/slipcard.git
