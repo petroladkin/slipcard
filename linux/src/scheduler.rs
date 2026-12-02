@@ -437,3 +437,194 @@ mod tests {
         assert_eq!(s.next_fire(), Some(at_day("09:45", 1)));
     }
 }
+
+/// The two pauses (for an hour, until resumed). The names mirror the macOS
+/// PauseTests, which read the same fixture, testdata/pause/rules.json.
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+    use crate::pause_state;
+    use serde_json::Value;
+    use std::path::{Path, PathBuf};
+
+    const T0: i64 = 1_794_268_800;
+
+    fn plain() -> Scheduler {
+        Scheduler::new(&Settings::default(), T0, Box::new(|_| 0))
+    }
+
+    fn repo_file(name: &str) -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(name)
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("slipcard-pause-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    // AC-2 restart
+
+    #[test]
+    fn ac2_pause_survives_restart_through_the_state_file() {
+        let dir = temp_dir("roundtrip");
+        let file = pause_state::path_beside(&dir.join("settings.json"));
+        pause_state::save(Some(Pause::UntilResumed), &file).unwrap();
+        assert_eq!(pause_state::load(&file), Some(Pause::UntilResumed));
+        pause_state::save(Some(Pause::ForAnHour { until: T0 + 3700 }), &file).unwrap();
+        assert_eq!(pause_state::load(&file), Some(Pause::ForAnHour { until: T0 + 3700 }));
+        pause_state::save(None, &file).unwrap();
+        assert_eq!(pause_state::load(&file), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ac2_state_file_sits_beside_the_settings_file_not_in_it() {
+        let dir = temp_dir("beside");
+        let settings_file = dir.join("settings.json");
+        crate::settings::save(&Settings::default(), &settings_file).unwrap();
+        let before = std::fs::read(&settings_file).unwrap();
+        let file = pause_state::path_beside(&settings_file);
+        assert_eq!(file.parent(), settings_file.parent());
+        assert_ne!(file.file_name(), settings_file.file_name());
+        pause_state::save(Some(Pause::UntilResumed), &file).unwrap();
+        assert_eq!(std::fs::read(&settings_file).unwrap(), before);
+        assert!(file.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ac2_missing_or_broken_state_file_means_no_pause() {
+        let dir = temp_dir("broken");
+        let file = dir.join("state.json");
+        assert_eq!(pause_state::load(&file), None);
+        std::fs::write(&file, "not json").unwrap();
+        assert_eq!(pause_state::load(&file), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ac2_scheduler_reports_the_pause_for_the_state_file() {
+        let mut s = plain();
+        assert_eq!(s.pause(T0), None);
+        s.pause_until_resumed(T0 + 10);
+        assert_eq!(s.pause(T0 + 99_999), Some(Pause::UntilResumed));
+        s.resume(T0 + 20);
+        assert_eq!(s.pause(T0 + 20), None);
+        s.pause_for_an_hour(T0 + 100);
+        assert_eq!(s.pause(T0 + 200), Some(Pause::ForAnHour { until: T0 + 3700 }));
+        assert_eq!(s.pause(T0 + 3700), None);
+    }
+
+    // AC-3 per machine
+
+    #[test]
+    fn ac3_pause_on_one_machine_leaves_the_other_unpaused() {
+        let a_dir = temp_dir("machine-a");
+        let b_dir = temp_dir("machine-b");
+        let a_file = pause_state::path_beside(&a_dir.join("settings.json"));
+        let b_file = pause_state::path_beside(&b_dir.join("settings.json"));
+        pause_state::save(Some(Pause::UntilResumed), &a_file).unwrap();
+        assert_eq!(pause_state::load(&b_file), None);
+
+        let mut a = plain();
+        let mut b = plain();
+        a.pause_until_resumed(T0 + 10);
+        assert_eq!(b.pause(T0 + 20), None);
+        assert!(b.tick(T0 + 900));
+        assert!(!a.tick(T0 + 900));
+        let _ = std::fs::remove_dir_all(&a_dir);
+        let _ = std::fs::remove_dir_all(&b_dir);
+    }
+
+    #[test]
+    fn ac3_pause_is_not_a_part_of_the_settings() {
+        let example = std::fs::read_to_string(repo_file("docs/settings.example.json")).unwrap();
+        assert!(!example.to_lowercase().contains("pause"));
+    }
+
+    // AC-5 next word now, no catch-up
+
+    #[test]
+    fn ac5_next_word_now_during_either_pause() {
+        let mut s = plain();
+        s.pause_until_resumed(T0 + 10);
+        assert!(s.next_word_now(T0 + 20));
+        s.popup_closed(T0 + 50);
+        s.pause_for_an_hour(T0 + 60);
+        assert!(s.next_word_now(T0 + 70));
+    }
+
+    #[test]
+    fn ac5_resume_after_until_resumed_waits_one_interval_no_catch_up() {
+        let mut s = plain();
+        s.pause_until_resumed(T0 + 10);
+        s.resume(T0 + 200_000);
+        assert_eq!(s.next_fire(), Some(T0 + 200_900));
+        assert!(!s.tick(T0 + 200_899));
+        assert!(s.tick(T0 + 200_900));
+    }
+
+    #[test]
+    fn ac5_restored_pause_shows_nothing_at_start() {
+        let mut s = plain();
+        s.restore(Some(Pause::UntilResumed), T0);
+        assert_eq!(s.next_fire(), None);
+        assert!(!s.tick(T0 + 900));
+        s.restore(Some(Pause::ForAnHour { until: T0 + 3000 }), T0);
+        assert_eq!(s.next_fire(), Some(T0 + 3900));
+    }
+
+    // AC-6 shared fixture and documents
+
+    #[test]
+    fn ac6_shared_fixture_rules() {
+        let text = std::fs::read_to_string(repo_file("testdata/pause/rules.json")).unwrap();
+        let root: Value = serde_json::from_str(&text).unwrap();
+        let interval = root["interval_seconds"].as_i64().unwrap();
+        let cases = root["cases"].as_array().unwrap();
+        assert!(cases.len() >= 9);
+        let settings = Settings { interval_minutes: (interval / 60) as u32, ..Settings::default() };
+
+        for c in cases {
+            let name = c["name"].as_str().unwrap();
+            let start = T0 + c["start"].as_i64().unwrap_or(0);
+            let mut s = Scheduler::new(&settings, start, Box::new(|_| 0));
+            if let Some(r) = c.get("restored_pause") {
+                let pause = match r["kind"].as_str().unwrap() {
+                    "until_resumed" => Pause::UntilResumed,
+                    "for_an_hour" => Pause::ForAnHour { until: T0 + r["until"].as_i64().unwrap() },
+                    other => panic!("{name}: unknown restored pause {other}"),
+                };
+                s.restore(Some(pause), start);
+            }
+            for (i, step) in c["steps"].as_array().unwrap().iter().enumerate() {
+                let at = T0 + step["at"].as_i64().unwrap();
+                let label = format!("{name} step {i}");
+                let expect = step["expect"].as_bool();
+                match step["do"].as_str().unwrap() {
+                    "pause_for_an_hour" => s.pause_for_an_hour(at),
+                    "pause_until_resumed" => s.pause_until_resumed(at),
+                    "resume" => s.resume(at),
+                    "popup_closed" => s.popup_closed(at),
+                    "next_word_now" => assert_eq!(Some(s.next_word_now(at)), expect, "{label}"),
+                    "tick" => assert_eq!(Some(s.tick(at)), expect, "{label}"),
+                    other => panic!("{label}: unknown step {other}"),
+                }
+                if let Some(want) = step.get("next_fire") {
+                    assert_eq!(s.next_fire(), want.as_i64().map(|n| T0 + n), "{label}: next fire");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ac6_documents_describe_both_pauses() {
+        for name in ["README.md", "docs/architecture.md", "docs/development.md"] {
+            let text = std::fs::read_to_string(repo_file(name)).unwrap().to_lowercase();
+            assert!(text.contains("pause for an hour"), "{name}");
+            assert!(text.contains("pause until resumed"), "{name}");
+        }
+    }
+}

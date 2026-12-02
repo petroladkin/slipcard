@@ -505,3 +505,96 @@ mod tests {
         let _ = std::fs::remove_dir_all(file.parent().unwrap());
     }
 }
+
+/// The two pauses in the menu and the status lines; the names mirror the
+/// macOS PauseTests.
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+    use crate::anki::Error;
+
+    /// 2026-11-10 10:00 UTC (12:00 at UTC+2).
+    const TEN: i64 = 1_794_304_800;
+
+    fn menu(state: &TrayState) -> TrayMenu {
+        TrayMenu::new(state, |_| 7200)
+    }
+
+    fn item<'a>(m: &'a TrayMenu, title: &str) -> Option<&'a Item> {
+        m.items.iter().find(|i| i.title == title)
+    }
+
+    fn until_resumed(state: TrayState) -> TrayState {
+        TrayState { paused_until_resumed: true, ..state }
+    }
+
+    // AC-1 menu
+
+    #[test]
+    fn ac1_menu_offers_both_pauses_when_not_paused() {
+        let m = menu(&TrayState::default());
+        assert_eq!(item(&m, "Pause for an hour").map(|i| &i.kind), Some(&Kind::Action(Action::Pause)));
+        assert_eq!(
+            item(&m, "Pause until resumed").map(|i| &i.kind),
+            Some(&Kind::Action(Action::PauseUntilResumed))
+        );
+        assert!(item(&m, "Resume").is_none());
+    }
+
+    #[test]
+    fn ac1_paused_for_an_hour_offers_resume_instead_of_both() {
+        let m = menu(&TrayState { paused_until: Some(TEN), ..TrayState::default() });
+        assert_eq!(item(&m, "Resume").map(|i| &i.kind), Some(&Kind::Action(Action::Resume)));
+        assert!(item(&m, "Pause for an hour").is_none() && item(&m, "Pause until resumed").is_none());
+    }
+
+    #[test]
+    fn ac1_paused_until_resumed_offers_resume_instead_of_both() {
+        let m = menu(&until_resumed(TrayState::default()));
+        assert!(item(&m, "Resume").is_some());
+        assert!(item(&m, "Pause for an hour").is_none() && item(&m, "Pause until resumed").is_none());
+    }
+
+    // AC-4 status
+
+    #[test]
+    fn ac4_status_line_names_each_kind_of_pause() {
+        assert!(menu(&until_resumed(TrayState::default())).state_lines.contains(&"Paused until resumed".to_string()));
+        let hour = menu(&TrayState { paused_until: Some(TEN), ..TrayState::default() });
+        assert!(hour.state_lines.contains(&"Paused until 12:00".to_string()));
+    }
+
+    #[test]
+    fn ac4_pause_does_not_dim_the_icon() {
+        assert!(!menu(&until_resumed(TrayState::default())).icon_dimmed);
+        assert!(!menu(&TrayState { paused_until: Some(TEN), ..TrayState::default() }).icon_dimmed);
+        assert!(menu(&TrayState { anki: State::Failed(Error::TimedOut), ..TrayState::default() }).icon_dimmed);
+    }
+
+    #[test]
+    fn ac4_status_kinds_come_in_the_agreed_order() {
+        use StatusKind::*;
+        let agreed = vec![AnkiFailure, InactiveMachine, Pause, OutsideSchedule, DemoMode];
+        assert_eq!(StatusKind::ALL.to_vec(), agreed);
+        assert_eq!(StatusKind::ordered(agreed.iter().rev().copied().collect()), agreed);
+        assert_eq!(StatusKind::ordered(vec![DemoMode, Pause, AnkiFailure, OutsideSchedule, InactiveMachine]), agreed);
+        assert_eq!(StatusKind::ordered(vec![OutsideSchedule, Pause]), vec![Pause, OutsideSchedule]);
+        assert_eq!(StatusKind::ordered(vec![Pause, InactiveMachine]), vec![InactiveMachine, Pause]);
+        assert_eq!(StatusKind::ordered(vec![DemoMode]), vec![DemoMode]);
+    }
+
+    #[test]
+    fn ac4_menu_lines_follow_the_order() {
+        let state = until_resumed(TrayState {
+            anki: State::Failed(Error::TimedOut),
+            quiet_until: Some(TEN),
+            ..TrayState::default()
+        });
+        let lines = menu(&state).state_lines;
+        let anki = lines.iter().position(|l| l == "Anki did not answer in time");
+        let pause = lines.iter().position(|l| l == "Paused until resumed");
+        let quiet = lines.iter().position(|l| l.starts_with("Quiet hours until"));
+        assert!(anki.is_some() && pause.is_some() && quiet.is_some(), "{lines:?}");
+        assert!(anki < pause && pause < quiet, "{lines:?}");
+    }
+}
