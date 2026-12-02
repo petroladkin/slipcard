@@ -28,6 +28,12 @@ pub enum Phase {
     Showing,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pause {
+    ForAnHour { until: i64 },
+    UntilResumed,
+}
+
 pub type UtcOffset = Box<dyn Fn(i64) -> i64>;
 
 pub struct Scheduler {
@@ -133,6 +139,14 @@ impl Scheduler {
             }
         }
     }
+
+    pub fn pause_until_resumed(&mut self, _now: i64) {}
+
+    pub fn pause(&self, _now: i64) -> Option<Pause> {
+        None
+    }
+
+    pub fn restore(&mut self, _pause: Option<Pause>, _now: i64) {}
 
     pub fn is_paused(&self, now: i64) -> bool {
         self.paused_until.is_some_and(|p| now < p)

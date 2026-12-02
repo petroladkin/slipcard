@@ -6,6 +6,7 @@ public enum TrayAction: Equatable, Sendable {
     /// Leaves time to switch to a full-screen app and start typing.
     case nextWordSoon
     case pause
+    case pauseUntilResumed
     case resume
     case toggleQuietHours
     case setInterval(minutes: Int)
@@ -73,6 +74,8 @@ public struct TrayState: Equatable, Sendable {
     public var dueCount: Int?
     /// Set while a pause runs.
     public var pausedUntil: Date?
+    /// Set while a pause until resumed runs.
+    public var pausedUntilResumed = false
     /// Set while quiet hours run: when they end.
     public var quietUntil: Date?
     /// The settings file cannot be used (its menu warning).
@@ -211,4 +214,11 @@ public enum TraySettingsChange {
             return Result(settings: changed, saveProblem: "Not saved: the settings file cannot be written")
         }
     }
+}
+
+/// Status kinds, in the order their lines come (stub: wrong order).
+public enum StatusKind: CaseIterable, Sendable {
+    case demoMode, outsideSchedule, pause, inactiveMachine, ankiFailure
+
+    public static func ordered(_ kinds: [StatusKind]) -> [StatusKind] { kinds }
 }

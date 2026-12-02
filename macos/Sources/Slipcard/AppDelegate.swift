@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             flow.pauseForAnHour(now: Date())
             NSLog("tray: paused for an hour")
             arm()
+        case .pauseUntilResumed: break  // stub
         case .resume:
             flow.resume(now: Date())
             NSLog("tray: resumed")

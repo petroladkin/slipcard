@@ -17,6 +17,18 @@ import Foundation
 /// - after sleep or a long absence at most one popup comes, one interval
 ///   after wake: a tick more than `lateness` after the due time restarts the
 ///   wait instead of showing the missed popup.
+public enum Pause: Equatable, Sendable {
+    case forAnHour(until: Date)
+    case untilResumed
+}
+
+/// Stub: the state file of the pause, beside the settings file.
+public enum PauseStateStore {
+    public static func url(besideSettings settings: URL) -> URL { settings }
+    public static func save(_ pause: Pause?, to url: URL) throws {}
+    public static func load(from url: URL) -> Pause? { nil }
+}
+
 public struct Scheduler: Sendable {
     public enum Phase: Equatable, Sendable {
         case waiting(due: Date)
@@ -98,6 +110,10 @@ public struct Scheduler: Sendable {
         pausedUntil = nil
         if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
     }
+
+    public mutating func pauseUntilResumed(now: Date) {}
+    public func pause(now: Date) -> Pause? { nil }
+    public mutating func restore(_ pause: Pause?, now: Date) {}
 
     public func isPaused(now: Date) -> Bool { pausedUntil.map { now < $0 } ?? false }
 

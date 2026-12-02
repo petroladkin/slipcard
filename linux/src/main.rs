@@ -21,6 +21,8 @@ mod card_text;
 mod countdown;
 mod flow;
 #[allow(dead_code)]
+mod pause_state;
+#[allow(dead_code)]
 mod scheduler;
 #[allow(dead_code)]
 mod settings;
@@ -428,6 +430,7 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
             println!("tray: paused for an hour");
             arm(state);
         }
+        Action::PauseUntilResumed => {}
         Action::Resume => {
             state.flow.borrow_mut().resume(now_secs());
             println!("tray: resumed");

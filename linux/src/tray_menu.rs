@@ -13,6 +13,7 @@ pub enum Action {
     /// Leaves time to switch to another app and start typing.
     NextWordSoon,
     Pause,
+    PauseUntilResumed,
     Resume,
     ToggleQuietHours,
     SetInterval(u32),
@@ -93,6 +94,8 @@ pub struct TrayState {
     pub due_count: Option<usize>,
     /// Set while a pause runs.
     pub paused_until: Option<i64>,
+    /// Set while a pause until resumed runs.
+    pub paused_until_resumed: bool,
     /// Set while quiet hours run: when they end.
     pub quiet_until: Option<i64>,
     /// The settings file cannot be used (its menu warning).
@@ -111,6 +114,7 @@ impl Default for TrayState {
             anki: State::Unknown,
             due_count: None,
             paused_until: None,
+            paused_until_resumed: false,
             quiet_until: None,
             settings_warning: None,
             save_problem: None,
@@ -118,6 +122,32 @@ impl Default for TrayState {
             start_at_login: LoginItem::Unavailable,
             login_problem: None,
         }
+    }
+}
+
+/// Status kinds, in the order their lines come (stub: wrong order).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusKind {
+    DemoMode,
+    OutsideSchedule,
+    Pause,
+    InactiveMachine,
+    AnkiFailure,
+}
+
+#[allow(dead_code)]
+impl StatusKind {
+    pub const ALL: [StatusKind; 5] = [
+        StatusKind::DemoMode,
+        StatusKind::OutsideSchedule,
+        StatusKind::Pause,
+        StatusKind::InactiveMachine,
+        StatusKind::AnkiFailure,
+    ];
+
+    pub fn ordered(kinds: Vec<StatusKind>) -> Vec<StatusKind> {
+        kinds
     }
 }
 
