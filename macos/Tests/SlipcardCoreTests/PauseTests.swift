@@ -118,8 +118,10 @@ import Testing
         var b = Scheduler(settings: .defaults, now: t(0))
         a.pauseUntilResumed(now: t(10))
         #expect(b.pause(now: t(20)) == nil)
-        #expect(b.tick(now: t(900)))
-        #expect(!a.tick(now: t(900)))
+        let r1 = b.tick(now: t(900))
+        #expect(r1)
+        let r2 = a.tick(now: t(900))
+        #expect(!r2)
     }
 
     @Test func ac3PauseIsNotAPartOfTheSettings() throws {
@@ -170,10 +172,12 @@ import Testing
     @Test func ac5NextWordNowDuringEitherPause() {
         var s = Scheduler(settings: .defaults, now: t(0))
         s.pauseUntilResumed(now: t(10))
-        #expect(s.nextWordNow(now: t(20)))
+        let r3 = s.nextWordNow(now: t(20))
+        #expect(r3)
         s.popupClosed(now: t(50))
         s.pauseForAnHour(now: t(60))
-        #expect(s.nextWordNow(now: t(70)))
+        let r4 = s.nextWordNow(now: t(70))
+        #expect(r4)
     }
 
     @Test func ac5ResumeAfterUntilResumedWaitsOneIntervalNoCatchUp() {
@@ -181,15 +185,18 @@ import Testing
         s.pauseUntilResumed(now: t(10))
         s.resume(now: t(200_000))
         #expect(s.nextFire == t(200_000 + 900))
-        #expect(!s.tick(now: t(200_000 + 899)))
-        #expect(s.tick(now: t(200_000 + 900)))
+        let r5 = s.tick(now: t(200_000 + 899))
+        #expect(!r5)
+        let r6 = s.tick(now: t(200_000 + 900))
+        #expect(r6)
     }
 
     @Test func ac5RestoredPauseShowsNothingAtStart() {
         var s = Scheduler(settings: .defaults, now: t(0))
         s.restore(.untilResumed, now: t(0))
         #expect(s.nextFire == nil)
-        #expect(!s.tick(now: t(900)))
+        let r7 = s.tick(now: t(900))
+        #expect(!r7)
         s.restore(.forAnHour(until: t(3000)), now: t(0))
         #expect(s.nextFire == t(3900))
     }
@@ -224,8 +231,12 @@ import Testing
                 case "pause_until_resumed": s.pauseUntilResumed(now: at)
                 case "resume": s.resume(now: at)
                 case "popup_closed": s.popupClosed(now: at)
-                case "next_word_now": #expect(s.nextWordNow(now: at) == (step["expect"] as? Bool), "\(label)")
-                case "tick": #expect(s.tick(now: at) == (step["expect"] as? Bool), "\(label)")
+                case "next_word_now":
+                    let shown = s.nextWordNow(now: at)
+                    #expect(shown == (step["expect"] as? Bool), "\(label)")
+                case "tick":
+                    let shown = s.tick(now: at)
+                    #expect(shown == (step["expect"] as? Bool), "\(label)")
                 default: Issue.record("\(label): unknown step")
                 }
                 if step.keys.contains("next_fire") {
