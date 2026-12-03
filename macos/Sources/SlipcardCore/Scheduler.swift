@@ -26,7 +26,7 @@ public enum Pause: Equatable, Sendable {
 public enum PauseStateStore {
     public static func url(besideSettings settings: URL) -> URL { settings }
     public static func save(_ pause: Pause?, to url: URL) throws {}
-    public static func load(from url: URL) -> Pause? { nil }
+    public static func load(from url: URL) -> Pause? { .untilResumed }
 }
 
 public struct Scheduler: Sendable {

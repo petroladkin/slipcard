@@ -12,5 +12,5 @@ pub fn save(_pause: Option<Pause>, _file: &Path) -> std::io::Result<()> {
 }
 
 pub fn load(_file: &Path) -> Option<Pause> {
-    None
+    Some(Pause::UntilResumed)
 }
