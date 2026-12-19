@@ -67,7 +67,7 @@ fn to_ksni(item: &Item) -> MenuItem<Tray> {
     match &item.kind {
         Kind::Separator => MenuItem::Separator,
         Kind::Info => StandardItem { label: item.title.clone(), enabled: false, ..Default::default() }.into(),
-        Kind::Action(a) => StandardItem { label: item.title.clone(), activate: send(*a), ..Default::default() }.into(),
+        Kind::Action(a) => StandardItem { label: item.title.clone(), enabled: item.enabled, activate: send(*a), ..Default::default() }.into(),
         Kind::Toggle(a, checked) => {
             CheckmarkItem { label: item.title.clone(), checked: *checked, activate: send(*a), ..Default::default() }.into()
         }

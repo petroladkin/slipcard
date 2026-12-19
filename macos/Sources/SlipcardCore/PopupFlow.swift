@@ -65,6 +65,12 @@ public struct PopupFlow: Sendable {
 
     public mutating func pauseForAnHour(now: Date) { scheduler.pauseForAnHour(now: now) }
 
+    public mutating func pauseUntilResumed(now: Date) { scheduler.pauseUntilResumed(now: now) }
+
+    public func pause(now: Date) -> Pause? { scheduler.pause(now: now) }
+
+    public mutating func restore(_ pause: Pause?, now: Date) { scheduler.restore(pause, now: now) }
+
     public mutating func resume(now: Date) { scheduler.resume(now: now) }
 
     /// New interval or quiet hours from the tray; the wait restarts.
@@ -79,11 +85,13 @@ public struct PopupFlow: Sendable {
     public func trayState(
         now: Date, dueCount: Int?, settings: Settings, settingsWarning: String?, saveProblem: String?
     ) -> TrayState {
-        TrayState(
+        var state = TrayState(
             anki: anki, dueCount: dueCount,
-            pausedUntil: scheduler.isPaused(now: now) ? scheduler.pausedUntil : nil,
+            pausedUntil: scheduler.pausedUntil.flatMap { now < $0 ? $0 : nil },
             quietUntil: scheduler.isQuiet(now) ? scheduler.quietEnd(after: now) : nil,
             settingsWarning: settingsWarning, saveProblem: saveProblem, settings: settings)
+        state.pausedUntilResumed = scheduler.pausedUntilResumed
+        return state
     }
 }
 

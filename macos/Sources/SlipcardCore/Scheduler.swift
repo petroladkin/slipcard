@@ -22,14 +22,50 @@ public enum Pause: Equatable, Sendable {
     case untilResumed
 }
 
-/// Stub: the state file of the pause, beside the settings file.
+/// The state file of the pause, beside the settings file. It belongs to one
+/// machine: nothing the app shares (Anki media, groups, settings import)
+/// carries it.
 public enum PauseStateStore {
-    public static func url(besideSettings settings: URL) -> URL { settings }
-    public static func save(_ pause: Pause?, to url: URL) throws {}
-    public static func load(from url: URL) -> Pause? { .untilResumed }
-    /// The file the app uses (stub).
+    public static let fileName = "pause-state.json"
+
+    public static func url(besideSettings settings: URL) -> URL {
+        settings.deletingLastPathComponent().appendingPathComponent(fileName)
+    }
+
+    /// Writes the pause; nil removes the file.
+    public static func save(_ pause: Pause?, to url: URL) throws {
+        guard let pause else {
+            if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+            return
+        }
+        let object: [String: Any]
+        switch pause {
+        case .untilResumed: object = ["kind": "until_resumed"]
+        case .forAnHour(let until): object = ["kind": "for_an_hour", "until": until.timeIntervalSince1970]
+        }
+        let data = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: url, options: .atomic)
+    }
+
+    /// A missing or unreadable file means no pause.
+    public static func load(from url: URL) -> Pause? {
+        guard let data = try? Data(contentsOf: url),
+            let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return nil }
+        switch object["kind"] as? String {
+        case "until_resumed": return .untilResumed
+        case "for_an_hour":
+            guard let until = object["until"] as? Double, until.isFinite else { return nil }
+            return .forAnHour(until: Date(timeIntervalSince1970: until))
+        default: return nil
+        }
+    }
+
+    /// The file the app uses: beside the local settings file.
     public static func appURL(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        URL(fileURLWithPath: "/")
+        url(besideSettings: SettingsStore.defaultURL(environment: environment))
     }
 }
 
@@ -47,6 +83,7 @@ public struct Scheduler: Sendable {
 
     public private(set) var phase: Phase
     public private(set) var pausedUntil: Date?
+    public private(set) var pausedUntilResumed = false
     public private(set) var interval: TimeInterval
     public private(set) var quietHours: (start: ClockTime, end: ClockTime)?
     private let utcOffset: UTCOffset
@@ -73,6 +110,7 @@ public struct Scheduler: Sendable {
     /// When the app should arm its timer next; nil while a popup is shown.
     public var nextFire: Date? {
         guard case .waiting(let due) = phase else { return nil }
+        if pausedUntilResumed { return nil }
         if let p = pausedUntil, due < p { return p }
         return isQuiet(due) ? quietEnd(after: due) : due
     }
@@ -80,6 +118,7 @@ public struct Scheduler: Sendable {
     /// Called when the timer fires (or at any time). True: show a popup now.
     public mutating func tick(now: Date) -> Bool {
         guard case .waiting(let due) = phase else { return false }
+        if pausedUntilResumed { return false }
         if let p = pausedUntil {
             if now < p { return false }
             pausedUntil = nil
@@ -104,22 +143,49 @@ public struct Scheduler: Sendable {
     }
 
     public mutating func pauseForAnHour(now: Date) {
+        pausedUntilResumed = false
         let end = now.addingTimeInterval(Self.pauseLength)
         pausedUntil = end
         if case .waiting = phase { phase = .waiting(due: end.addingTimeInterval(interval)) }
     }
 
     public mutating func resume(now: Date) {
-        guard pausedUntil != nil else { return }
+        guard pausedUntil != nil || pausedUntilResumed else { return }
         pausedUntil = nil
+        pausedUntilResumed = false
         if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
     }
 
-    public mutating func pauseUntilResumed(now: Date) {}
-    public func pause(now: Date) -> Pause? { nil }
-    public mutating func restore(_ pause: Pause?, now: Date) {}
+    /// No popup until `resume`; "next word now" still works.
+    public mutating func pauseUntilResumed(now: Date) {
+        pausedUntil = nil
+        pausedUntilResumed = true
+    }
 
-    public func isPaused(now: Date) -> Bool { pausedUntil.map { now < $0 } ?? false }
+    /// The pause to keep in the state file; nil when none runs at `now`.
+    public func pause(now: Date) -> Pause? {
+        if pausedUntilResumed { return .untilResumed }
+        if let p = pausedUntil, now < p { return .forAnHour(until: p) }
+        return nil
+    }
+
+    /// A pause found at start (from the state file). An hour pause already
+    /// over is dropped; nothing is shown or caught up either way.
+    public mutating func restore(_ pause: Pause?, now: Date) {
+        switch pause {
+        case nil: break
+        case .untilResumed: pauseUntilResumed(now: now)
+        case .forAnHour(let until):
+            guard until > now else { return }
+            pausedUntilResumed = false
+            pausedUntil = until
+            if case .waiting = phase { phase = .waiting(due: until.addingTimeInterval(interval)) }
+        }
+    }
+
+    public func isPaused(now: Date) -> Bool {
+        pausedUntilResumed || (pausedUntil.map { now < $0 } ?? false)
+    }
 
     /// "Next word now": true unless a popup is already on screen.
     public mutating func nextWordNow(now: Date) -> Bool {

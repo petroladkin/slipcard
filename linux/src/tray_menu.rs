@@ -134,7 +134,7 @@ impl Default for TrayState {
     }
 }
 
-/// Status kinds, in the order their lines come (stub: wrong order).
+/// Status kinds, in the order their lines come .
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusKind {
@@ -148,14 +148,15 @@ pub enum StatusKind {
 #[allow(dead_code)]
 impl StatusKind {
     pub const ALL: [StatusKind; 5] = [
-        StatusKind::DemoMode,
-        StatusKind::OutsideSchedule,
-        StatusKind::Pause,
-        StatusKind::InactiveMachine,
         StatusKind::AnkiFailure,
+        StatusKind::InactiveMachine,
+        StatusKind::Pause,
+        StatusKind::OutsideSchedule,
+        StatusKind::DemoMode,
     ];
 
-    pub fn ordered(kinds: Vec<StatusKind>) -> Vec<StatusKind> {
+    pub fn ordered(mut kinds: Vec<StatusKind>) -> Vec<StatusKind> {
+        kinds.sort_by_key(|k| Self::ALL.iter().position(|a| a == k));
         kinds
     }
 }
@@ -215,6 +216,8 @@ impl TrayMenu {
         lines.extend(state.settings_warning.clone());
         lines.extend(state.save_problem.clone());
         lines.extend(state.login_problem.clone());
+        // Agreed order (StatusKind): Anki failure, inactive machine, pause,
+        // outside the schedule, demo mode.
         lines.push(state.anki.to_string());
         if let (State::Connected, Some(n)) = (&state.anki, state.due_count) {
             lines.push(match n {
@@ -223,12 +226,18 @@ impl TrayMenu {
                 n => format!("{n} cards due"),
             });
         }
+        lines.extend(state.inactive_machine.clone());
+        // An hour pause is never called "until resumed", even if both are set.
         if let Some(t) = state.paused_until {
             lines.push(format!("Paused until {}", clock(t)));
+        } else if state.paused_until_resumed {
+            lines.push("Paused until resumed".to_string());
         }
         if let Some(t) = state.quiet_until {
             lines.push(format!("Quiet hours until {}", clock(t)));
         }
+        lines.extend(state.outside_schedule.clone());
+        lines.extend(state.demo_mode.clone());
 
         let s = &state.settings;
         let mut minutes = INTERVAL_CHOICES.to_vec();
@@ -245,11 +254,14 @@ impl TrayMenu {
             Item::separator(),
             Item::new("Next word now", Kind::Action(Action::NextWordNow)),
             Item::new("Next word in 5 s", Kind::Action(Action::NextWordSoon)),
-            if state.paused_until.is_none() {
-                Item::new("Pause for an hour", Kind::Action(Action::Pause))
-            } else {
-                Item::new("Resume", Kind::Action(Action::Resume))
-            },
+        ]);
+        if state.paused_until.is_some() || state.paused_until_resumed {
+            items.push(Item::new("Resume", Kind::Action(Action::Resume)));
+        } else {
+            items.push(Item::new("Pause for an hour", Kind::Action(Action::Pause)));
+            items.push(Item::new("Pause until resumed", Kind::Action(Action::PauseUntilResumed)));
+        }
+        items.extend([
             Item::new(
                 format!("Quiet hours {}–{}", s.quiet_hours_start, s.quiet_hours_end),
                 Kind::Toggle(Action::ToggleQuietHours, s.quiet_hours_enabled),

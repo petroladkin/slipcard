@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var popup: PopupPanel?
     private(set) var settings = Settings.defaults
     private var settingsURL = SettingsStore.defaultURL()
+    private let pauseURL = PauseStateStore.appURL()
     private var settingsWarning: String?
     private var saveProblem: String?
     private var loginProblem: String?
@@ -29,6 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         client = AnkiConnectClient(settings: settings)
         if client == nil { NSLog("anki: the address is not a URL: %@", settings.ankiConnectURL) }
         flow = PopupFlow(scheduler: Scheduler(settings: settings, now: Date()))
+        // A pause found at start is shown in the tray only.
+        flow.restore(PauseStateStore.load(from: pauseURL), now: Date())
 
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(
@@ -99,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 keyEquivalent: action == .quit ? "q" : "")
             m.target = self
             m.representedObject = ActionBox(action)
+            m.isEnabled = item.enabled
             if case .toggle(_, let checked) = item.kind { m.state = checked ? .on : .off }
             return m
         case .submenu(let items):
@@ -129,11 +133,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .pause:
             flow.pauseForAnHour(now: Date())
             NSLog("tray: paused for an hour")
+            savePause()
             arm()
-        case .pauseUntilResumed: break  // stub
+        case .pauseUntilResumed:
+            flow.pauseUntilResumed(now: Date())
+            NSLog("tray: paused until resumed")
+            savePause()
+            arm()
         case .resume:
             flow.resume(now: Date())
             NSLog("tray: resumed")
+            savePause()
             arm()
         case .toggleQuietHours, .setInterval:
             guard let r = TraySettingsChange.perform(action, on: settings, file: settingsURL) else { break }
@@ -149,6 +159,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .quit: NSApp.terminate(nil)
         }
         updateTray()
+    }
+
+    private func savePause() {
+        do {
+            try PauseStateStore.save(flow.pause(now: Date()), to: pauseURL)
+        } catch {
+            NSLog("pause: cannot write %@: %@", pauseURL.path, "\(error)")
+        }
     }
 
     /// Opens the file in the default editor; a missing file is created first

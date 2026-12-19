@@ -52,6 +52,12 @@ cross-platform toolkits hide or do not expose:
   - the first popup comes one interval after the start;
   - pause for an hour: nothing until the hour is over, then the first popup
     one interval after the pause ends; Resume ends the pause at once;
+  - pause until resumed: no popup at all until Resume, however long that
+    takes; then the first popup comes one interval after Resume, with no
+    catch-up;
+  - both pauses are kept in a state file beside the settings file (in the
+    app container on macOS), read at start and shown only in the tray, never
+    in the settings and never shared with another machine;
   - quiet hours (local time, the range may cross midnight, the end
     excluded): a popup due inside the range comes at its end;
   - "next word now" shows a popup at once, even during a pause or quiet
@@ -73,8 +79,10 @@ cross-platform toolkits hide or do not expose:
   running, the tray shows it and no popup appears.
 - **Tray / menu bar.** Shows the connection state and how many cards are
   due (the icon dims when Anki is not reachable); "next word now" and "next
-  word in 5 s", pause for an hour, quiet hours, interval, open the settings
-  file, start at login, quit.
+  word in 5 s", pause for an hour, pause until resumed (Resume replaces
+  both while paused), quiet hours, interval, open the settings
+  file, start at login, quit. State lines come in a fixed order: Anki
+  failure, inactive machine, pause, outside the schedule, demo mode.
 - **Settings.** One JSON file with the same keys on every platform (see
   [development.md](development.md#settings)): the AnkiConnect address and
   key, the card search, the interval, the countdown and quiet hours. A

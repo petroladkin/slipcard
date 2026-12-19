@@ -39,6 +39,7 @@ pub type UtcOffset = Box<dyn Fn(i64) -> i64>;
 pub struct Scheduler {
     phase: Phase,
     paused_until: Option<i64>,
+    paused_until_resumed: bool,
     interval: i64,
     quiet_hours: Option<(ClockTime, ClockTime)>,
     utc_offset: UtcOffset,
@@ -59,6 +60,7 @@ impl Scheduler {
         Scheduler {
             phase: Phase::Waiting { due: now + interval },
             paused_until: None,
+            paused_until_resumed: false,
             interval,
             quiet_hours: quiet_of(settings),
             utc_offset,
@@ -86,6 +88,9 @@ impl Scheduler {
     /// When the app should arm its timer next; None while a popup is shown.
     pub fn next_fire(&self) -> Option<i64> {
         let Phase::Waiting { due } = self.phase else { return None };
+        if self.paused_until_resumed {
+            return None;
+        }
         if let Some(p) = self.paused_until {
             if due < p {
                 return Some(p);
@@ -97,6 +102,9 @@ impl Scheduler {
     /// Called when the timer fires (or at any time). True: show a popup now.
     pub fn tick(&mut self, now: i64) -> bool {
         let Phase::Waiting { due } = self.phase else { return false };
+        if self.paused_until_resumed {
+            return false;
+        }
         if let Some(p) = self.paused_until {
             if now < p {
                 return false;
@@ -126,6 +134,7 @@ impl Scheduler {
 
     pub fn pause_for_an_hour(&mut self, now: i64) {
         let end = now + PAUSE_LENGTH;
+        self.paused_until_resumed = false;
         self.paused_until = Some(end);
         if let Phase::Waiting { .. } = self.phase {
             self.phase = Phase::Waiting { due: end + self.interval };
@@ -133,23 +142,53 @@ impl Scheduler {
     }
 
     pub fn resume(&mut self, now: i64) {
-        if self.paused_until.take().is_some() {
+        let was_until_resumed = std::mem::take(&mut self.paused_until_resumed);
+        if self.paused_until.take().is_some() || was_until_resumed {
             if let Phase::Waiting { .. } = self.phase {
                 self.phase = Phase::Waiting { due: now + self.interval };
             }
         }
     }
 
-    pub fn pause_until_resumed(&mut self, _now: i64) {}
-
-    pub fn pause(&self, _now: i64) -> Option<Pause> {
-        None
+    /// No popup until `resume`; "next word now" still works.
+    pub fn pause_until_resumed(&mut self, _now: i64) {
+        self.paused_until = None;
+        self.paused_until_resumed = true;
     }
 
-    pub fn restore(&mut self, _pause: Option<Pause>, _now: i64) {}
+    /// The pause to keep in the state file; None when none runs at `now`.
+    pub fn pause(&self, now: i64) -> Option<Pause> {
+        if self.paused_until_resumed {
+            return Some(Pause::UntilResumed);
+        }
+        self.paused_until.filter(|&p| now < p).map(|until| Pause::ForAnHour { until })
+    }
+
+    /// A pause found at start (from the state file). An hour pause already
+    /// over is dropped; nothing is shown or caught up either way.
+    pub fn restore(&mut self, pause: Option<Pause>, now: i64) {
+        match pause {
+            None => {}
+            Some(Pause::UntilResumed) => self.pause_until_resumed(now),
+            Some(Pause::ForAnHour { until }) => {
+                if until <= now {
+                    return;
+                }
+                self.paused_until_resumed = false;
+                self.paused_until = Some(until);
+                if let Phase::Waiting { .. } = self.phase {
+                    self.phase = Phase::Waiting { due: until + self.interval };
+                }
+            }
+        }
+    }
 
     pub fn is_paused(&self, now: i64) -> bool {
-        self.paused_until.is_some_and(|p| now < p)
+        self.paused_until_resumed || self.paused_until.is_some_and(|p| now < p)
+    }
+
+    pub fn is_paused_until_resumed(&self) -> bool {
+        self.paused_until_resumed
     }
 
     /// When the pause running at `now` ends; None when none runs.

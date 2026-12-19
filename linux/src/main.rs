@@ -247,6 +247,7 @@ struct App {
     timer: RefCell<Option<glib::SourceId>>,
     settings: RefCell<settings::Settings>,
     settings_path: std::path::PathBuf,
+    pause_path: std::path::PathBuf,
     settings_warning: Option<String>,
     save_problem: RefCell<Option<String>>,
     due_count: Cell<Option<usize>>,
@@ -280,7 +281,10 @@ fn run(show_after: Option<u32>) -> glib::ExitCode {
                  the popup is an ordinary window and may be tiled or take focus"
             );
         }
-        let scheduler = scheduler::Scheduler::new(&settings, now_secs(), Box::new(local_utc_offset));
+        let mut scheduler = scheduler::Scheduler::new(&settings, now_secs(), Box::new(local_utc_offset));
+        // A pause found at start is shown in the tray only.
+        let pause_path = pause_state::app_path(|name| std::env::var(name).ok());
+        scheduler.restore(pause_state::load(&pause_path), now_secs());
         let state = Rc::new(App {
             app: app.clone(),
             flow: RefCell::new(PopupFlow::new(scheduler)),
@@ -290,6 +294,7 @@ fn run(show_after: Option<u32>) -> glib::ExitCode {
             timer: RefCell::new(None),
             settings: RefCell::new(settings.clone()),
             settings_path: path.clone(),
+            pause_path,
             settings_warning: warning.clone(),
             save_problem: RefCell::new(None),
             due_count: Cell::new(None),
@@ -428,12 +433,19 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
         Action::Pause => {
             state.flow.borrow_mut().pause_for_an_hour(now_secs());
             println!("tray: paused for an hour");
+            save_pause(state);
             arm(state);
         }
-        Action::PauseUntilResumed => {}
+        Action::PauseUntilResumed => {
+            state.flow.borrow_mut().pause_until_resumed(now_secs());
+            println!("tray: paused until resumed");
+            save_pause(state);
+            arm(state);
+        }
         Action::Resume => {
             state.flow.borrow_mut().resume(now_secs());
             println!("tray: resumed");
+            save_pause(state);
             arm(state);
         }
         Action::ToggleQuietHours | Action::SetInterval(_) => {
@@ -481,6 +493,13 @@ fn next_word_now(state: &Rc<App>) {
 /// so it never fires before it); none while a popup is up or a card is being
 /// fetched. After a suspend the monotonic timer fires late in wall time, and
 /// the scheduler's lateness rule turns that into one more interval.
+fn save_pause(state: &App) {
+    let pause = state.flow.borrow().pause(now_secs());
+    if let Err(e) = pause_state::save(pause, &state.pause_path) {
+        eprintln!("pause: cannot write {}: {e}", state.pause_path.display());
+    }
+}
+
 fn arm(state: &Rc<App>) {
     if let Some(id) = state.timer.borrow_mut().take() {
         id.remove();

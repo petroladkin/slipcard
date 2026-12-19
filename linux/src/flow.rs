@@ -83,6 +83,18 @@ impl PopupFlow {
         self.scheduler.pause_for_an_hour(now);
     }
 
+    pub fn pause_until_resumed(&mut self, now: i64) {
+        self.scheduler.pause_until_resumed(now);
+    }
+
+    pub fn pause(&self, now: i64) -> Option<crate::scheduler::Pause> {
+        self.scheduler.pause(now)
+    }
+
+    pub fn restore(&mut self, pause: Option<crate::scheduler::Pause>, now: i64) {
+        self.scheduler.restore(pause, now);
+    }
+
     pub fn resume(&mut self, now: i64) {
         self.scheduler.resume(now);
     }
@@ -110,6 +122,7 @@ impl PopupFlow {
             anki: self.anki.clone(),
             due_count,
             paused_until: self.scheduler.paused_until(now),
+            paused_until_resumed: self.scheduler.is_paused_until_resumed(),
             quiet_until: self.scheduler.is_quiet(now).then(|| self.scheduler.quiet_end_after(now)),
             settings_warning,
             save_problem,

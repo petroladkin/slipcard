@@ -186,10 +186,15 @@ above), with a settings file that points at it, for example
    where the popup appears, without moving, does not stop the countdown.
 9. The menu bar item: its menu shows the state first ("Connected to Anki",
    "10 cards due" right after a reset), then Next word now, Next word in 5 s,
-   Pause for an hour, Quiet hours 22:00–08:00, Interval (5, 10, 15, 30,
+   Pause for an hour, Pause until resumed, Quiet hours 22:00–08:00, Interval (5, 10, 15, 30,
    60 min, the current one checked), Open settings file, Quit Slipcard.
 10. Pause for an hour: the menu reads "Paused until HH:MM" and offers Resume;
-    no popup comes; Resume puts Pause back.
+    no popup comes; Resume puts both pauses back.
+    Pause until resumed: the menu reads "Paused until resumed" and offers
+    Resume; no popup comes, also after quitting and starting the app again
+    (the pause is kept in a state file beside the settings file, and a
+    pause found at start is shown in the tray only). Next word now still
+    shows a card; after Resume the first popup comes one interval later.
 11. Quiet hours on (inside the range, or with a range set around now in the
     file): "Quiet hours until HH:MM"; the item is checked; off again.
 12. Interval → 30 min: the check moves, and the settings file now says
@@ -290,7 +295,7 @@ profile's `ankiConnectUrl`, `ankiConnectKey` and
    the terminal says `tray: not available …` if the desktop has no
    StatusNotifierItem host). A click opens the menu: the state first
    ("Connected to Anki", "10 cards due" after a reset), then Next word now,
-   Next word in 5 s, Pause for an hour, Quiet hours 22:00–08:00, Interval
+   Next word in 5 s, Pause for an hour, Pause until resumed, Quiet hours 22:00–08:00, Interval
    (5, 10, 15, 30, 60 min, the current one checked), Open settings file,
    Quit Slipcard; hovering the icon shows the state as a tooltip.
 10. Pause, Resume, Quiet hours and Interval as on macOS (steps 10–12 there):
