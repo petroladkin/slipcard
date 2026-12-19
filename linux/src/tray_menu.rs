@@ -106,6 +106,12 @@ pub struct TrayState {
     pub start_at_login: LoginItem,
     /// The last Start at login change failed.
     pub login_problem: Option<String>,
+    /// The line for "this machine is not the active one", when it holds.
+    pub inactive_machine: Option<String>,
+    /// The line for "outside the schedule", when it holds.
+    pub outside_schedule: Option<String>,
+    /// The line for demo mode, when it holds.
+    pub demo_mode: Option<String>,
 }
 
 impl Default for TrayState {
@@ -121,6 +127,9 @@ impl Default for TrayState {
             settings: Settings::default(),
             start_at_login: LoginItem::Unavailable,
             login_problem: None,
+            inactive_machine: None,
+            outside_schedule: None,
+            demo_mode: None,
         }
     }
 }
@@ -166,11 +175,13 @@ pub enum Kind {
 pub struct Item {
     pub title: String,
     pub kind: Kind,
+    /// False for an item that is shown greyed out and cannot be chosen.
+    pub enabled: bool,
 }
 
 impl Item {
     fn new(title: impl Into<String>, kind: Kind) -> Item {
-        Item { title: title.into(), kind }
+        Item { title: title.into(), kind, enabled: true }
     }
 
     fn separator() -> Item {
@@ -585,6 +596,21 @@ mod pause_tests {
         assert!(item(&m, "Pause for an hour").is_none() && item(&m, "Pause until resumed").is_none());
     }
 
+    #[test]
+    fn ac1_resume_is_enabled_and_maps_to_resume_for_both_pauses() {
+        let hour = menu(&TrayState { paused_until: Some(TEN), ..TrayState::default() });
+        let forever = menu(&until_resumed(TrayState::default()));
+        for m in [&hour, &forever] {
+            let r = item(m, "Resume").expect("Resume item");
+            assert!(r.enabled);
+            assert_eq!(r.kind, Kind::Action(Action::Resume));
+        }
+        let free = menu(&TrayState::default());
+        for t in ["Pause for an hour", "Pause until resumed"] {
+            assert!(item(&free, t).expect(t).enabled, "{t}");
+        }
+    }
+
     // AC-4 status
 
     #[test]
@@ -626,5 +652,36 @@ mod pause_tests {
         let quiet = lines.iter().position(|l| l.starts_with("Quiet hours until"));
         assert!(anki.is_some() && pause.is_some() && quiet.is_some(), "{lines:?}");
         assert!(anki < pause && pause < quiet, "{lines:?}");
+    }
+
+    fn all_states(pause: TrayState) -> TrayState {
+        TrayState {
+            anki: State::Failed(Error::TimedOut),
+            inactive_machine: Some("Inactive machine marker".into()),
+            outside_schedule: Some("Outside schedule marker".into()),
+            demo_mode: Some("Demo mode marker".into()),
+            ..pause
+        }
+    }
+
+    #[test]
+    fn ac4_menu_with_all_states_lists_them_in_the_agreed_order() {
+        for pause in [until_resumed(TrayState::default()), TrayState { paused_until: Some(TEN), ..TrayState::default() }] {
+            let m = menu(&all_states(pause));
+            let pos = |f: &dyn Fn(&String) -> bool| m.state_lines.iter().position(|l| f(l));
+            let order = [
+                pos(&|l| l == "Anki did not answer in time"),
+                pos(&|l| l == "Inactive machine marker"),
+                pos(&|l| l.starts_with("Paused until")),
+                pos(&|l| l == "Outside schedule marker"),
+                pos(&|l| l == "Demo mode marker"),
+            ];
+            assert!(order.iter().all(Option::is_some), "{:?}", m.state_lines);
+            let order: Vec<usize> = order.iter().map(|o| o.unwrap()).collect();
+            assert!(order.windows(2).all(|w| w[0] < w[1]), "{:?}", m.state_lines);
+            let infos: Vec<&String> = m.items.iter().filter(|i| i.kind == Kind::Info).map(|i| &i.title).collect();
+            let want: Vec<&String> = m.state_lines.iter().collect();
+            assert_eq!(infos, want);
+        }
     }
 }

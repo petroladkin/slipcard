@@ -46,6 +46,19 @@ import Testing
         #expect(!titles.contains("Pause for an hour") && !titles.contains("Pause until resumed"))
     }
 
+    @Test func ac1ResumeIsEnabledAndMapsToResumeForBothPauses() {
+        var forever = TrayState()
+        forever.pausedUntilResumed = true
+        for state in [forever, TrayState(pausedUntil: ten)] {
+            let resume = TrayMenu(state, utcOffset: plusTwo).items.first { $0.title == "Resume" }
+            #expect(resume?.enabled == true)
+            #expect(resume?.kind == .action(.resume))
+        }
+        for item in TrayMenu(TrayState(), utcOffset: plusTwo).items where item.title.hasPrefix("Pause ") {
+            #expect(item.enabled, "\(item.title)")
+        }
+    }
+
     // MARK: AC-2 restart
 
     @Test func ac2PauseSurvivesRestartThroughTheStateFile() throws {
@@ -124,6 +137,29 @@ import Testing
         #expect(!r2)
     }
 
+    @Test func ac3HourPauseOnOneMachineLeavesTheOtherUnpaused() throws {
+        let machineA = try tempDirectory()
+        let machineB = try tempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: machineA)
+            try? FileManager.default.removeItem(at: machineB)
+        }
+        let fileA = PauseStateStore.url(besideSettings: machineA.appendingPathComponent("settings.json"))
+        let fileB = PauseStateStore.url(besideSettings: machineB.appendingPathComponent("settings.json"))
+        try PauseStateStore.save(.forAnHour(until: t(3700)), to: fileA)
+        #expect(PauseStateStore.load(from: fileA) == .forAnHour(until: t(3700)))
+        #expect(PauseStateStore.load(from: fileB) == nil)
+
+        var a = Scheduler(settings: .defaults, now: t(0))
+        var b = Scheduler(settings: .defaults, now: t(0))
+        a.pauseForAnHour(now: t(100))
+        #expect(b.pause(now: t(200)) == nil)
+        let r1 = b.tick(now: t(900))
+        #expect(r1)
+        let r2 = a.tick(now: t(900))
+        #expect(!r2)
+    }
+
     @Test func ac3PauseIsNotAPartOfTheSettings() throws {
         let example = try String(contentsOf: Self.repoRoot.appendingPathComponent("docs/settings.example.json"), encoding: .utf8)
         #expect(!example.lowercased().contains("pause"))
@@ -167,6 +203,31 @@ import Testing
         if let anki, let pause, let quiet { #expect(anki < pause && pause < quiet) }
     }
 
+    @Test func ac4MenuWithAllStatesListsThemInTheAgreedOrder() {
+        var forever = TrayState()
+        forever.pausedUntilResumed = true
+        for pause in [forever, TrayState(pausedUntil: ten)] {
+            var state = pause
+            state.anki = .failed(.timedOut)
+            state.inactiveMachine = "Inactive machine marker"
+            state.outsideSchedule = "Outside schedule marker"
+            state.demoMode = "Demo mode marker"
+            let menu = TrayMenu(state, utcOffset: plusTwo)
+            let lines = menu.stateLines
+            let order = [
+                lines.firstIndex(of: AnkiState.failed(.timedOut).description),
+                lines.firstIndex(of: "Inactive machine marker"),
+                lines.firstIndex { $0.hasPrefix("Paused until") },
+                lines.firstIndex(of: "Outside schedule marker"),
+                lines.firstIndex(of: "Demo mode marker"),
+            ]
+            #expect(order.allSatisfy { $0 != nil }, "\(lines)")
+            let idx = order.compactMap { $0 }
+            #expect(idx == idx.sorted() && Set(idx).count == 5, "\(lines)")
+            #expect(menu.items.filter { $0.kind == .info }.map(\.title) == lines)
+        }
+    }
+
     // MARK: AC-5 next word now, no catch-up
 
     @Test func ac5NextWordNowDuringEitherPause() {
@@ -206,14 +267,17 @@ import Testing
     @Test func ac6SharedFixtureRules() throws {
         let data = try Data(contentsOf: Self.repoRoot.appendingPathComponent("testdata/pause/rules.json"))
         let root = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let interval = try #require(root["interval_seconds"] as? Double)
+        let defaultInterval = try #require(root["interval_seconds"] as? Double)
         let cases = try #require(root["cases"] as? [[String: Any]])
-        #expect(cases.count >= 9)
-        var settings = Settings.defaults
-        settings.intervalMinutes = Int(interval / 60)
+        #expect(cases.count >= 14)
+        var intervals = Set<Int>()
 
         for c in cases {
             let name = c["name"] as? String ?? "?"
+            let interval = (c["interval_seconds"] as? Double) ?? defaultInterval
+            intervals.insert(Int(interval))
+            var settings = Settings.defaults
+            settings.intervalMinutes = Int(interval / 60)
             let start = (c["start"] as? Double) ?? 0
             var s = Scheduler(settings: settings, now: t(start), utcOffset: { _ in 0 })
             if let r = c["restored_pause"] as? [String: Any] {
@@ -245,13 +309,56 @@ import Testing
                 }
             }
         }
+        // AC-5: more than one interval is exercised, so 900 s cannot be hard-coded.
+        #expect(intervals.isSuperset(of: [300, 900, 2700]), "\(intervals)")
+    }
+
+    /// Visible prose only: no HTML comments, no fenced code. Blocks are
+    /// paragraphs and list items, lowercased.
+    static func visibleBlocks(_ source: String) -> [String] {
+        var text = source
+        while let open = text.range(of: "<!--") {
+            let end = text.range(of: "-->", range: open.lowerBound..<text.endIndex)?.upperBound ?? text.endIndex
+            text.removeSubrange(open.lowerBound..<end)
+        }
+        var blocks = [""]
+        var fenced = false
+        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let t = line.drop { $0 == " " || $0 == "\t" }
+            if t.hasPrefix("```") || t.hasPrefix("~~~") { fenced.toggle(); continue }
+            let digits = t.prefix { $0.isASCII && $0.isNumber }
+            let item = t.hasPrefix("- ") || t.hasPrefix("* ") || (!digits.isEmpty && t.dropFirst(digits.count).hasPrefix(". "))
+            if fenced || t.isEmpty || item {
+                if !blocks[blocks.count - 1].isEmpty { blocks.append("") }
+                if fenced || t.isEmpty { continue }
+            }
+            blocks[blocks.count - 1] += " " + t
+        }
+        return blocks.map { $0.lowercased() }
+    }
+
+    /// A visible block names `phrase` and says more than the name.
+    static func describes(_ text: String, _ phrase: String, anyOf words: [String]) -> Bool {
+        visibleBlocks(text).contains { block in
+            guard block.contains(phrase) else { return false }
+            let rest = block.replacingOccurrences(of: phrase, with: "")
+            return rest.trimmingCharacters(in: .whitespaces).count >= 40 && words.contains { rest.contains($0) }
+        }
+    }
+
+    @Test func ac6DocCheckIgnoresCommentsAndCode() {
+        let words = ["hour", "popup", "resume"]
+        let hidden = "<!-- Pause for an hour: nothing comes until Resume ends it, a long enough sentence -->\n```\nPause for an hour and then a long enough line in a code fence, resume popup\n```\n"
+        #expect(!Self.describes(hidden, "pause for an hour", anyOf: words))
+        #expect(!Self.describes("Pause for an hour\n", "pause for an hour", anyOf: words))
+        #expect(Self.describes("- Pause for an hour: no popup comes until the hour is over, or Resume.\n", "pause for an hour", anyOf: words))
     }
 
     @Test func ac6DocumentsDescribeBothPauses() throws {
         for name in ["README.md", "docs/architecture.md", "docs/development.md"] {
-            let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(name), encoding: .utf8).lowercased()
-            #expect(text.contains("pause for an hour"), "\(name)")
-            #expect(text.contains("pause until resumed"), "\(name)")
+            let text = try String(contentsOf: Self.repoRoot.appendingPathComponent(name), encoding: .utf8)
+            #expect(Self.describes(text, "pause for an hour", anyOf: ["hour", "popup", "resume"]), "\(name): pause for an hour")
+            #expect(Self.describes(text, "pause until resumed", anyOf: ["resume", "popup"]), "\(name): pause until resumed")
         }
     }
 }

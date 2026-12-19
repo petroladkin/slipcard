@@ -86,6 +86,12 @@ public struct TrayState: Equatable, Sendable {
     public var startAtLogin: LoginItem
     /// The last Start at login change failed.
     public var loginProblem: String?
+    /// The line for "this machine is not the active one", when it holds.
+    public var inactiveMachine: String?
+    /// The line for "outside the schedule", when it holds.
+    public var outsideSchedule: String?
+    /// The line for demo mode, when it holds.
+    public var demoMode: String?
 
     public init(
         anki: AnkiState = .unknown, dueCount: Int? = nil, pausedUntil: Date? = nil,
@@ -120,6 +126,8 @@ public struct TrayMenu: Equatable, Sendable {
 
         public let title: String
         public let kind: Kind
+        /// False for an item shown greyed out that cannot be chosen.
+        public var enabled = true
 
         public static let separator = Item(title: "", kind: .separator)
     }

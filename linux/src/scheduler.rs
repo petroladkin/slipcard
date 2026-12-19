@@ -463,6 +463,16 @@ mod pause_tests {
 
     const T0: i64 = 1_794_268_800;
 
+    #[test]
+    fn ac6_doc_check_ignores_comments_and_code() {
+        let hidden = "<!-- Pause for an hour: nothing comes until Resume ends it, a long enough sentence -->\n```\nPause for an hour and then a long enough line in a code fence, resume popup\n```\n";
+        assert!(!describes(hidden, "pause for an hour", &["hour", "popup", "resume"]));
+        let bare = "Pause for an hour\n";
+        assert!(!describes(bare, "pause for an hour", &["hour", "popup", "resume"]));
+        let ok = "- Pause for an hour: no popup comes until the hour is over, or Resume.\n";
+        assert!(describes(ok, "pause for an hour", &["hour", "popup", "resume"]));
+    }
+
     fn plain() -> Scheduler {
         Scheduler::new(&Settings::default(), T0, Box::new(|_| 0))
     }
@@ -553,6 +563,26 @@ mod pause_tests {
     }
 
     #[test]
+    fn ac3_hour_pause_on_one_machine_leaves_the_other_unpaused() {
+        let a_dir = temp_dir("hour-machine-a");
+        let b_dir = temp_dir("hour-machine-b");
+        let a_file = pause_state::path_beside(&a_dir.join("settings.json"));
+        let b_file = pause_state::path_beside(&b_dir.join("settings.json"));
+        pause_state::save(Some(Pause::ForAnHour { until: T0 + 3700 }), &a_file).unwrap();
+        assert_eq!(pause_state::load(&a_file), Some(Pause::ForAnHour { until: T0 + 3700 }));
+        assert_eq!(pause_state::load(&b_file), None);
+
+        let mut a = plain();
+        let mut b = plain();
+        a.pause_for_an_hour(T0 + 100);
+        assert_eq!(b.pause(T0 + 200), None);
+        assert!(b.tick(T0 + 900));
+        assert!(!a.tick(T0 + 900));
+        let _ = std::fs::remove_dir_all(&a_dir);
+        let _ = std::fs::remove_dir_all(&b_dir);
+    }
+
+    #[test]
     fn ac3_pause_is_not_a_part_of_the_settings() {
         let example = std::fs::read_to_string(repo_file("docs/settings.example.json")).unwrap();
         assert!(!example.to_lowercase().contains("pause"));
@@ -596,13 +626,16 @@ mod pause_tests {
     fn ac6_shared_fixture_rules() {
         let text = std::fs::read_to_string(repo_file("testdata/pause/rules.json")).unwrap();
         let root: Value = serde_json::from_str(&text).unwrap();
-        let interval = root["interval_seconds"].as_i64().unwrap();
+        let default_interval = root["interval_seconds"].as_i64().unwrap();
         let cases = root["cases"].as_array().unwrap();
-        assert!(cases.len() >= 9);
-        let settings = Settings { interval_minutes: (interval / 60) as u32, ..Settings::default() };
+        assert!(cases.len() >= 14);
+        let mut intervals = std::collections::BTreeSet::new();
 
         for c in cases {
             let name = c["name"].as_str().unwrap();
+            let interval = c["interval_seconds"].as_i64().unwrap_or(default_interval);
+            intervals.insert(interval);
+            let settings = Settings { interval_minutes: (interval / 60) as u32, ..Settings::default() };
             let start = T0 + c["start"].as_i64().unwrap_or(0);
             let mut s = Scheduler::new(&settings, start, Box::new(|_| 0));
             if let Some(r) = c.get("restored_pause") {
@@ -631,14 +664,58 @@ mod pause_tests {
                 }
             }
         }
+        // AC-5: more than one interval is exercised, so 900 s cannot be hard-coded.
+        assert!(intervals.contains(&300) && intervals.contains(&900) && intervals.contains(&2700), "{intervals:?}");
+    }
+
+    /// Visible prose only: no HTML comments, no fenced code.
+    fn visible_blocks(text: &str) -> Vec<String> {
+        let mut text = text.to_string();
+        while let Some(a) = text.find("<!--") {
+            let end = text[a..].find("-->").map(|e| a + e + 3).unwrap_or(text.len());
+            text.replace_range(a..end, "");
+        }
+        let mut blocks = vec![String::new()];
+        let mut fenced = false;
+        for line in text.lines() {
+            let t = line.trim_start();
+            if t.starts_with("```") || t.starts_with("~~~") {
+                fenced = !fenced;
+                continue;
+            }
+            let digits = t.chars().take_while(|c| c.is_ascii_digit()).count();
+            let item = t.starts_with("- ") || t.starts_with("* ") || (digits > 0 && t[digits..].starts_with(". "));
+            if fenced || t.is_empty() || item {
+                if !blocks.last().unwrap().is_empty() {
+                    blocks.push(String::new());
+                }
+                if fenced || t.is_empty() {
+                    continue;
+                }
+            }
+            let last = blocks.last_mut().unwrap();
+            last.push(' ');
+            last.push_str(t);
+        }
+        blocks.into_iter().map(|b| b.to_lowercase()).collect()
+    }
+
+    /// A visible block names `phrase` and says more than the name: what it does.
+    fn describes(text: &str, phrase: &str, any_of: &[&str]) -> bool {
+        visible_blocks(text).iter().any(|b| {
+            b.contains(phrase) && {
+                let rest = b.replace(phrase, "");
+                rest.trim().len() >= 40 && any_of.iter().any(|w| rest.contains(w))
+            }
+        })
     }
 
     #[test]
     fn ac6_documents_describe_both_pauses() {
         for name in ["README.md", "docs/architecture.md", "docs/development.md"] {
-            let text = std::fs::read_to_string(repo_file(name)).unwrap().to_lowercase();
-            assert!(text.contains("pause for an hour"), "{name}");
-            assert!(text.contains("pause until resumed"), "{name}");
+            let text = std::fs::read_to_string(repo_file(name)).unwrap();
+            assert!(describes(&text, "pause for an hour", &["hour", "popup", "resume"]), "{name}: pause for an hour");
+            assert!(describes(&text, "pause until resumed", &["resume", "popup"]), "{name}: pause until resumed");
         }
     }
 }
