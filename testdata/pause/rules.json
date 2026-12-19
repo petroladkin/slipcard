@@ -1,5 +1,5 @@
 {
-  "comment": "Pause rules shared by the macOS and Linux tests. Times are seconds from the start; the interval is interval_seconds (900 s = 15 min unless a case sets its own interval_seconds), UTC offset 0. Steps: pause_for_an_hour, pause_until_resumed, resume, next_word_now (expect true/false), popup_closed, tick (expect true/false); next_fire (number or null) is checked after the step when present. restored_pause: the pause read from the state file at start.",
+  "comment": "Pause rules shared by the macOS and Linux tests. Times are seconds from the start; the interval is interval_seconds (900 s = 15 min unless a case sets its own interval_seconds), UTC offset 0. Steps: pause_for_an_hour, pause_until_resumed, resume, next_word_now (expect true/false), popup_closed, tick (expect true/false); next_fire (number or null) is checked after the step when present. restored_pause: the pause read from the state file at start. Cases are classified by what their steps do (resume from a pause until resumed, resume from an hour pause, an hour pause ending by itself); each class must run at 300, 900 and 2700 s.",
   "interval_seconds": 900,
   "cases": [
     {
@@ -314,6 +314,126 @@
           "at": 10,
           "do": "resume",
           "next_fire": 2710
+        }
+      ]
+    },
+    {
+      "name": "resume_from_an_hour_pause_waits_the_configured_interval_300",
+      "interval_seconds": 300,
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 200,
+          "do": "resume",
+          "next_fire": 500
+        },
+        {
+          "at": 499,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 500,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "resume_late_in_an_hour_pause_waits_the_configured_interval_300",
+      "interval_seconds": 300,
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 3500,
+          "do": "resume",
+          "next_fire": 3800
+        },
+        {
+          "at": 3700,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 3799,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 3800,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "resume_from_an_hour_pause_waits_the_configured_interval_2700",
+      "interval_seconds": 2700,
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 3000,
+          "do": "resume",
+          "next_fire": 5700
+        },
+        {
+          "at": 3700,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 4000,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 5699,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 5700,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "resume_early_from_an_hour_pause_waits_the_configured_interval_2700",
+      "interval_seconds": 2700,
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 150,
+          "do": "resume",
+          "next_fire": 2850
+        },
+        {
+          "at": 3700,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 2849,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 2850,
+          "do": "tick",
+          "expect": true
         }
       ]
     }

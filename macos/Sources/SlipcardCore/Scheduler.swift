@@ -27,6 +27,10 @@ public enum PauseStateStore {
     public static func url(besideSettings settings: URL) -> URL { settings }
     public static func save(_ pause: Pause?, to url: URL) throws {}
     public static func load(from url: URL) -> Pause? { .untilResumed }
+    /// The file the app uses (stub).
+    public static func appURL(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        URL(fileURLWithPath: "/")
+    }
 }
 
 public struct Scheduler: Sendable {

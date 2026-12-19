@@ -611,7 +611,71 @@ mod pause_tests {
         }
     }
 
+    /// Every combination of the other states.
+    fn combinations() -> Vec<TrayState> {
+        (0..32)
+            .map(|mask: u32| TrayState {
+                anki: if mask & 1 != 0 {
+                    State::Failed(Error::TimedOut)
+                } else if mask & 16 != 0 {
+                    State::Connected
+                } else {
+                    State::Unknown
+                },
+                inactive_machine: (mask & 2 != 0).then(|| "Inactive machine marker".to_string()),
+                outside_schedule: (mask & 4 != 0).then(|| "Outside schedule marker".to_string()),
+                demo_mode: (mask & 8 != 0).then(|| "Demo mode marker".to_string()),
+                quiet_until: (mask & 17 == 17).then_some(TEN),
+                ..TrayState::default()
+            })
+            .collect()
+    }
+
+    fn pause_variants(base: &TrayState) -> Vec<(&'static str, TrayState)> {
+        vec![
+            ("free", base.clone()),
+            ("until resumed", until_resumed(base.clone())),
+            ("hour", TrayState { paused_until: Some(TEN), ..base.clone() }),
+            ("both", TrayState { paused_until: Some(TEN), paused_until_resumed: true, ..base.clone() }),
+        ]
+    }
+
+    #[test]
+    fn ac1_actions_are_right_in_every_combination_of_states() {
+        for base in combinations() {
+            for (name, state) in pause_variants(&base) {
+                let m = menu(&state);
+                let actions: Vec<Action> = m
+                    .items
+                    .iter()
+                    .filter_map(|i| if let Kind::Action(a) = &i.kind { Some(*a) } else { None })
+                    .collect();
+                let paused = name != "free";
+                assert_eq!(actions.contains(&Action::Resume), paused, "{name} {base:?}");
+                assert_eq!(actions.contains(&Action::Pause), !paused, "{name} {base:?}");
+                assert_eq!(actions.contains(&Action::PauseUntilResumed), !paused, "{name} {base:?}");
+                assert!(actions.iter().filter(|a| **a == Action::Resume).count() <= 1);
+                assert!(actions.contains(&Action::NextWordNow) && actions.contains(&Action::Quit), "{name}");
+            }
+        }
+    }
+
     // AC-4 status
+
+    #[test]
+    fn ac4_icon_is_dimmed_only_on_an_anki_failure_in_every_combination() {
+        for base in combinations() {
+            for (name, state) in pause_variants(&base) {
+                let m = menu(&state);
+                assert_eq!(m.icon_dimmed, matches!(state.anki, State::Failed(_)), "{name} {base:?}");
+                let has = |s: &str| m.state_lines.iter().any(|l| l == s);
+                assert_eq!(has("Inactive machine marker"), state.inactive_machine.is_some(), "{name}");
+                assert_eq!(has("Outside schedule marker"), state.outside_schedule.is_some(), "{name}");
+                assert_eq!(has("Demo mode marker"), state.demo_mode.is_some(), "{name}");
+                assert_eq!(m.state_lines.iter().any(|l| l.starts_with("Paused until")), name != "free", "{name}");
+            }
+        }
+    }
 
     #[test]
     fn ac4_status_line_names_each_kind_of_pause() {

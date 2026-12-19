@@ -541,6 +541,65 @@ mod pause_tests {
         assert_eq!(s.pause(T0 + 3700), None);
     }
 
+    #[test]
+    fn ac3_app_pause_state_is_the_per_machine_file_beside_the_local_settings() {
+        let dir = temp_dir("app-path");
+        let settings_file = dir.join("settings.json");
+        let sp = settings_file.to_string_lossy().to_string();
+        let env = |pairs: Vec<(&'static str, String)>| {
+            move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone())
+        };
+        let path = pause_state::app_path(env(vec![("SLIPCARD_SETTINGS", sp.clone())]));
+        assert_eq!(path, pause_state::path_beside(&crate::settings::default_path(env(vec![("SLIPCARD_SETTINGS", sp)]))));
+        assert_eq!(path.parent(), Some(dir.as_path()));
+        assert_ne!(path.file_name(), settings_file.file_name());
+        // Another machine's settings location gives another pause file.
+        let other = temp_dir("app-path-other");
+        let other_path =
+            pause_state::app_path(env(vec![("SLIPCARD_SETTINGS", other.join("settings.json").to_string_lossy().to_string())]));
+        assert_ne!(other_path, path);
+        // Without the override: beside the default local settings file.
+        let home_env = || env(vec![("HOME", "/home/u".to_string())]);
+        let home = pause_state::app_path(home_env());
+        assert_eq!(home.parent(), crate::settings::default_path(home_env()).parent());
+        assert_ne!(home.file_name(), settings_file.file_name());
+        // Not a file the app syncs through Anki (media folder, groups file).
+        for p in [&path, &home] {
+            let low = p.to_string_lossy().to_lowercase();
+            assert!(!low.contains("media") && !low.contains("groups"), "{low}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn ac3_nothing_imported_from_elsewhere_changes_the_local_pause() {
+        let dir = temp_dir("imported");
+        let settings_file = dir.join("settings.json");
+        let sp = settings_file.to_string_lossy().to_string();
+        let file = pause_state::app_path(move |k: &str| (k == "SLIPCARD_SETTINGS").then(|| sp.clone()));
+        pause_state::save(Some(Pause::ForAnHour { until: T0 + 3700 }), &file).unwrap();
+        // Settings arriving from another machine leave the local pause alone,
+        // on disk and in memory.
+        let imported = Settings { interval_minutes: 30, ..Settings::default() };
+        crate::settings::save(&imported, &settings_file).unwrap();
+        assert_eq!(pause_state::load(&file), Some(Pause::ForAnHour { until: T0 + 3700 }));
+        let mut s = plain();
+        s.pause_for_an_hour(T0 + 100);
+        s.apply(&imported, T0 + 200);
+        assert_eq!(s.pause(T0 + 300), Some(Pause::ForAnHour { until: T0 + 3700 }));
+        let mut forever = plain();
+        forever.pause_until_resumed(T0 + 10);
+        forever.apply(&imported, T0 + 20);
+        assert_eq!(forever.pause(T0 + 99_999), Some(Pause::UntilResumed));
+        // A remote machine's paused state file does not pause this one.
+        let remote = temp_dir("imported-remote");
+        pause_state::save(Some(Pause::UntilResumed), &pause_state::path_beside(&remote.join("settings.json"))).unwrap();
+        assert_eq!(pause_state::load(&file), Some(Pause::ForAnHour { until: T0 + 3700 }));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&remote);
+    }
+
     // AC-3 per machine
 
     #[test]
@@ -630,6 +689,8 @@ mod pause_tests {
         let cases = root["cases"].as_array().unwrap();
         assert!(cases.len() >= 14);
         let mut intervals = std::collections::BTreeSet::new();
+        // transition kind -> intervals it ran at, classified from the steps
+        let mut transitions: std::collections::BTreeMap<&str, std::collections::BTreeSet<i64>> = Default::default();
 
         for c in cases {
             let name = c["name"].as_str().unwrap();
@@ -646,8 +707,40 @@ mod pause_tests {
                 };
                 s.restore(Some(pause), start);
             }
+            // what the case believes is running: None, forever, or the hour's end
+            let mut running: Option<(bool, i64)> = c.get("restored_pause").map(|r| match r["kind"].as_str().unwrap() {
+                "until_resumed" => (true, 0),
+                _ => (false, r["until"].as_i64().unwrap()),
+            });
             for (i, step) in c["steps"].as_array().unwrap().iter().enumerate() {
-                let at = T0 + step["at"].as_i64().unwrap();
+                let at_s = step["at"].as_i64().unwrap();
+                match step["do"].as_str().unwrap() {
+                    "pause_for_an_hour" => running = Some((false, at_s + 3600)),
+                    "pause_until_resumed" => running = Some((true, 0)),
+                    "resume" => {
+                        if let Some((forever, until)) = running {
+                            let kind = if forever {
+                                "resume from until resumed"
+                            } else if at_s < until {
+                                "resume from an hour pause"
+                            } else {
+                                "resume after the hour"
+                            };
+                            transitions.entry(kind).or_default().insert(interval);
+                        }
+                        running = None;
+                    }
+                    "tick" if step["expect"].as_bool() == Some(true) => {
+                        if let Some((false, until)) = running {
+                            if at_s >= until {
+                                transitions.entry("hour pause expiry").or_default().insert(interval);
+                            }
+                        }
+                        running = None;
+                    }
+                    _ => {}
+                }
+                let at = T0 + at_s;
                 let label = format!("{name} step {i}");
                 let expect = step["expect"].as_bool();
                 match step["do"].as_str().unwrap() {
@@ -666,6 +759,11 @@ mod pause_tests {
         }
         // AC-5: more than one interval is exercised, so 900 s cannot be hard-coded.
         assert!(intervals.contains(&300) && intervals.contains(&900) && intervals.contains(&2700), "{intervals:?}");
+        // AC-5, AC-6: every transition runs at each of the three intervals.
+        for kind in ["resume from until resumed", "resume from an hour pause", "hour pause expiry"] {
+            let got = transitions.get(kind).cloned().unwrap_or_default();
+            assert!([300, 900, 2700].iter().all(|i| got.contains(i)), "{kind}: {got:?}");
+        }
     }
 
     /// Visible prose only: no HTML comments, no fenced code.

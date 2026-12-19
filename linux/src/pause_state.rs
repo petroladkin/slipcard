@@ -14,3 +14,8 @@ pub fn save(_pause: Option<Pause>, _file: &Path) -> std::io::Result<()> {
 pub fn load(_file: &Path) -> Option<Pause> {
     Some(Pause::UntilResumed)
 }
+
+/// The file the app uses (stub).
+pub fn app_path(_env: impl Fn(&str) -> Option<String>) -> PathBuf {
+    PathBuf::from("/")
+}

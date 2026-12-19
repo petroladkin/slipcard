@@ -59,6 +59,47 @@ import Testing
         }
     }
 
+    /// Every combination of the other states, with each kind of pause.
+    func combinations() -> [TrayState] {
+        var out: [TrayState] = []
+        for mask in 0..<32 {
+            var state = TrayState(anki: mask & 1 != 0 ? .failed(.timedOut) : (mask & 16 != 0 ? .connected : .unknown))
+            if mask & 2 != 0 { state.inactiveMachine = "Inactive machine marker" }
+            if mask & 4 != 0 { state.outsideSchedule = "Outside schedule marker" }
+            if mask & 8 != 0 { state.demoMode = "Demo mode marker" }
+            if mask & 16 != 0, mask & 1 != 0 { state.quietUntil = ten }
+            out.append(state)
+        }
+        return out
+    }
+
+    func pauseVariants(_ base: TrayState) -> [(String, TrayState)] {
+        var forever = base
+        forever.pausedUntilResumed = true
+        var hour = base
+        hour.pausedUntil = ten
+        var both = hour
+        both.pausedUntilResumed = true
+        return [("free", base), ("until resumed", forever), ("hour", hour), ("both", both)]
+    }
+
+    @Test func ac1ActionsAreRightInEveryCombinationOfStates() {
+        for base in combinations() {
+            for (name, state) in pauseVariants(base) {
+                let actions = TrayMenu(state, utcOffset: plusTwo).items.compactMap { item -> TrayAction? in
+                    if case .action(let a) = item.kind { return a }
+                    return nil
+                }
+                let paused = name != "free"
+                #expect(actions.contains(.resume) == paused, "\(name) \(base)")
+                #expect(actions.contains(.pause) == !paused, "\(name) \(base)")
+                #expect(actions.contains(.pauseUntilResumed) == !paused, "\(name) \(base)")
+                #expect(actions.filter { $0 == .resume }.count <= 1)
+                #expect(actions.contains(.nextWordNow) && actions.contains(.quit), "\(name)")
+            }
+        }
+    }
+
     // MARK: AC-2 restart
 
     @Test func ac2PauseSurvivesRestartThroughTheStateFile() throws {
@@ -160,6 +201,57 @@ import Testing
         #expect(!r2)
     }
 
+    @Test func ac3AppPauseStateIsThePerMachineFileBesideTheLocalSettings() throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let settingsFile = dir.appendingPathComponent("settings.json")
+        let env = ["SLIPCARD_SETTINGS": settingsFile.path]
+        let url = PauseStateStore.appURL(environment: env)
+        #expect(url == PauseStateStore.url(besideSettings: SettingsStore.defaultURL(environment: env)))
+        #expect(url.deletingLastPathComponent().standardizedFileURL == dir.standardizedFileURL)
+        #expect(url.lastPathComponent != "settings.json")
+        // Another machine's settings location gives another pause file.
+        let other = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: other) }
+        let otherURL = PauseStateStore.appURL(environment: ["SLIPCARD_SETTINGS": other.appendingPathComponent("settings.json").path])
+        #expect(otherURL != url)
+        // Without the override: still beside the default local settings file.
+        let home = PauseStateStore.appURL(environment: [:])
+        #expect(home.deletingLastPathComponent() == SettingsStore.defaultURL(environment: [:]).deletingLastPathComponent())
+        #expect(home.lastPathComponent != "settings.json")
+        // Not a file the app syncs through Anki (media folder, groups file).
+        for path in [url.path, home.path] {
+            #expect(!path.lowercased().contains("media") && !path.lowercased().contains("groups"), "\(path)")
+        }
+    }
+
+    @Test func ac3NothingImportedFromElsewhereChangesTheLocalPause() throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let settingsFile = dir.appendingPathComponent("settings.json")
+        let file = PauseStateStore.appURL(environment: ["SLIPCARD_SETTINGS": settingsFile.path])
+        try PauseStateStore.save(.forAnHour(until: t(3700)), to: file)
+        // Settings arriving from another machine (rewritten settings file, a
+        // new interval) leave the local pause alone, on disk and in memory.
+        var imported = Settings.defaults
+        imported.intervalMinutes = 30
+        try SettingsStore.save(imported, to: settingsFile)
+        #expect(PauseStateStore.load(from: file) == .forAnHour(until: t(3700)))
+        var s = Scheduler(settings: .defaults, now: t(0))
+        s.pauseForAnHour(now: t(100))
+        s.apply(imported, now: t(200))
+        #expect(s.pause(now: t(300)) == .forAnHour(until: t(3700)))
+        var forever = Scheduler(settings: .defaults, now: t(0))
+        forever.pauseUntilResumed(now: t(10))
+        forever.apply(imported, now: t(20))
+        #expect(forever.pause(now: t(99999)) == .untilResumed)
+        // A remote machine's paused state file does not pause this one.
+        let remote = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: remote) }
+        try PauseStateStore.save(.untilResumed, to: PauseStateStore.url(besideSettings: remote.appendingPathComponent("settings.json")))
+        #expect(PauseStateStore.load(from: file) == .forAnHour(until: t(3700)))
+    }
+
     @Test func ac3PauseIsNotAPartOfTheSettings() throws {
         let example = try String(contentsOf: Self.repoRoot.appendingPathComponent("docs/settings.example.json"), encoding: .utf8)
         #expect(!example.lowercased().contains("pause"))
@@ -180,6 +272,22 @@ import Testing
         #expect(!TrayMenu(forever, utcOffset: plusTwo).iconDimmed)
         #expect(!TrayMenu(TrayState(pausedUntil: ten), utcOffset: plusTwo).iconDimmed)
         #expect(TrayMenu(TrayState(anki: .failed(.timedOut)), utcOffset: plusTwo).iconDimmed)
+    }
+
+    @Test func ac4IconIsDimmedOnlyOnAnAnkiFailureInEveryCombination() {
+        for base in combinations() {
+            for (name, state) in pauseVariants(base) {
+                let menu = TrayMenu(state, utcOffset: plusTwo)
+                var failed = false
+                if case .failed = state.anki { failed = true }
+                #expect(menu.iconDimmed == failed, "\(name) \(base)")
+                // each held state shows its own line
+                #expect(menu.stateLines.contains("Inactive machine marker") == (state.inactiveMachine != nil), "\(name)")
+                #expect(menu.stateLines.contains("Outside schedule marker") == (state.outsideSchedule != nil), "\(name)")
+                #expect(menu.stateLines.contains("Demo mode marker") == (state.demoMode != nil), "\(name)")
+                #expect(menu.stateLines.contains { $0.hasPrefix("Paused until") } == (name != "free"), "\(name)")
+            }
+        }
     }
 
     @Test func ac4StatusKindsComeInTheAgreedOrder() {
@@ -271,6 +379,8 @@ import Testing
         let cases = try #require(root["cases"] as? [[String: Any]])
         #expect(cases.count >= 14)
         var intervals = Set<Int>()
+        // transition kind -> intervals it ran at, classified from the steps
+        var transitions: [String: Set<Int>] = [:]
 
         for c in cases {
             let name = c["name"] as? String ?? "?"
@@ -287,8 +397,27 @@ import Testing
                 default: Issue.record("\(name): unknown restored pause")
                 }
             }
+            // what the case believes is running: nil, "forever", or the hour's end
+            var running: (kind: String, until: Double)?
+            if let r = c["restored_pause"] as? [String: Any] {
+                running = r["kind"] as? String == "until_resumed" ? ("forever", 0) : ("hour", r["until"] as? Double ?? 0)
+            }
             for (i, step) in (c["steps"] as? [[String: Any]] ?? []).enumerated() {
-                let at = t(step["at"] as? Double ?? 0)
+                let atSeconds = step["at"] as? Double ?? 0
+                switch step["do"] as? String {
+                case "pause_for_an_hour": running = ("hour", atSeconds + 3600)
+                case "pause_until_resumed": running = ("forever", 0)
+                case "resume":
+                    if let r = running {
+                        transitions[r.kind == "forever" ? "resume from until resumed" : atSeconds < r.until ? "resume from an hour pause" : "resume after the hour", default: []].insert(Int(interval))
+                    }
+                    running = nil
+                case "tick" where step["expect"] as? Bool == true:
+                    if let r = running, r.kind == "hour", atSeconds >= r.until { transitions["hour pause expiry", default: []].insert(Int(interval)) }
+                    running = nil
+                default: break
+                }
+                let at = t(atSeconds)
                 let label = "\(name) step \(i)"
                 switch step["do"] as? String {
                 case "pause_for_an_hour": s.pauseForAnHour(now: at)
@@ -311,6 +440,10 @@ import Testing
         }
         // AC-5: more than one interval is exercised, so 900 s cannot be hard-coded.
         #expect(intervals.isSuperset(of: [300, 900, 2700]), "\(intervals)")
+        // AC-5, AC-6: every transition runs at each of the three intervals.
+        for kind in ["resume from until resumed", "resume from an hour pause", "hour pause expiry"] {
+            #expect(transitions[kind, default: []].isSuperset(of: [300, 900, 2700]), "\(kind): \(transitions[kind, default: []].sorted())")
+        }
     }
 
     /// Visible prose only: no HTML comments, no fenced code. Blocks are
