@@ -114,7 +114,7 @@ fn ac1_default_schedule_is_off_every_day_08_to_22() {
 fn ac1_a_schedule_with_days_off_and_crossing_ranges_is_read_and_written() {
     let mine = schedule(
         true,
-        days("09:30", "18:00", &[("friday", range("18:00", "02:00")), ("sunday", json!("off"))]),
+        days("09:30", "18:00", &[("friday", range("18:59", "02:59")), ("saturday", range("08:59", "17:59")), ("sunday", json!("off"))]),
     );
     let l = load(&json!({"schedule": mine}));
     assert!(l.problems.is_empty(), "{:?}", l.problems);
@@ -222,6 +222,19 @@ fn ac3_next_word_now_shows_on_a_day_off_and_the_day_off_still_holds() {
     assert_eq!(first_popup(&mut s, at(0, 12, 1)), Some(at(1, 8, 0)));
 }
 
+// AC-3: with every day off no popup is ever due, the manual one still comes.
+#[test]
+fn ac3_next_word_now_shows_when_every_day_is_off() {
+    let off: Vec<(&str, Value)> = DAYS.iter().map(|d| (*d, json!("off"))).collect();
+    let s = with_schedule(schedule(true, days("08:00", "22:00", &off)));
+    let mut s = scheduler(&s, at(0, 10, 0));
+    for now in [at(0, 12, 0), at(2, 12, 0)] {
+        assert!(s.next_word_now(now), "{now}");
+        s.popup_closed(now + 60);
+        assert_eq!(first_popup(&mut s, now + 60), None);
+    }
+}
+
 fn quiet(enabled: bool, start: &str, end: &str) -> Value {
     json!({"quietHoursEnabled": enabled, "quietHoursStart": start, "quietHoursEnd": end,
            "cardQuery": "deck:English is:due", "mine": [1]})
@@ -230,7 +243,12 @@ fn quiet(enabled: bool, start: &str, end: &str) -> Value {
 // AC-4
 #[test]
 fn ac4_quiet_hours_become_their_complement_every_day() {
-    for (start, end, from, to) in [("22:00", "08:00", "08:00", "22:00"), ("12:00", "13:00", "13:00", "12:00")] {
+    for (start, end, from, to) in [
+        ("22:00", "08:00", "08:00", "22:00"),
+        ("12:00", "13:00", "13:00", "12:00"),
+        ("22:30", "07:45", "07:45", "22:30"),
+        ("12:15", "13:59", "13:59", "12:15"),
+    ] {
         for enabled in [true, false] {
             let l = load(&quiet(enabled, start, end));
             assert_eq!(
@@ -304,6 +322,8 @@ fn ac5_an_invalid_schedule_is_refused_naming_the_field() {
         ("tuesday", range("25:00", "22:00")),
         ("wednesday", range("08:00", "7:00")),
         ("thursday", range("09:00", "09:00")),
+        ("friday", range("08:75", "22:00")),
+        ("saturday", range("08:00", "21:60")),
         ("funday", range("08:00", "22:00")),
     ];
     for (field, value) in bad {
@@ -332,6 +352,14 @@ fn ac5_an_invalid_schedule_on_reload_keeps_the_custom_one() {
     assert!(l.problems.iter().any(|p| p.contains("schedule") && p.contains("tuesday")), "{:?}", l.problems);
     assert_eq!(l.settings.interval_minutes, 5);
     assert_eq!(saved(&l.settings, "reload")["schedule"], custom);
+
+    for bad in [range("08:75", "22:00"), range("08:00", "08:60")] {
+        let d = days("08:00", "22:00", &[("friday", bad)]);
+        let file = json!({"schedule": schedule(true, d)});
+        let l = settings::parse_keeping(file.to_string().as_bytes(), &previous);
+        assert!(l.problems.iter().any(|p| p.contains("schedule") && p.contains("friday")), "{:?}", l.problems);
+        assert_eq!(saved(&l.settings, "reload-minute")["schedule"], custom);
+    }
 
     // A valid one replaces it.
     let newer = schedule(false, days("10:00", "11:00", &[]));
@@ -392,6 +420,32 @@ fn ac6_the_status_line_inside_a_range_says_the_next_due_popup() {
     assert!(!lines.iter().any(|l| l.contains("08:00")), "{lines:?}");
 }
 
+// AC-6: the due time is found across several days off.
+#[test]
+fn ac6_the_status_line_looks_past_several_days_off() {
+    let off = json!("off");
+    let week = days(
+        "08:00",
+        "22:00",
+        &[("saturday", off.clone()), ("sunday", off.clone()), ("monday", off), ("tuesday", range("11:45", "20:00"))],
+    );
+    let lines = menu(&with_schedule(schedule(true, week)), at(4, 23, 0)).state_lines;
+    assert!(lines.iter().any(|l| l.to_lowercase().contains("next") && l.contains("11:45")), "{lines:?}");
+}
+
+// AC-6: with every day off the line says that no popup is coming.
+#[test]
+fn ac6_the_status_line_says_no_next_popup_when_every_day_is_off() {
+    let off: Vec<(&str, Value)> = DAYS.iter().map(|d| (*d, json!("off"))).collect();
+    let week = days("08:00", "22:00", &off);
+    let says = |enabled: bool| {
+        let s = with_schedule(schedule(enabled, week.clone()));
+        menu(&s, at(0, 10, 0)).state_lines.iter().any(|l| l.to_lowercase().contains("no next popup"))
+    };
+    assert!(says(true));
+    assert!(!says(false));
+}
+
 // AC-8
 #[test]
 fn ac8_the_example_file_and_the_documents_describe_the_schedule() {
@@ -414,10 +468,16 @@ fn ac8_the_example_file_and_the_documents_describe_the_schedule() {
     let migration: String = docs
         .split("\n\n")
         .filter(|p| p.contains("quiethours") || p.contains("quiet hours"))
+        // One line each, without code marks, so a sentence reads as written.
+        .map(|p| p.replace('`', "").split_whitespace().collect::<Vec<_>>().join(" "))
         .collect::<Vec<_>>()
         .join("\n");
     assert!(migration.contains("quiethours") && migration.contains("schedule"), "no migration text");
-    assert!(migration.contains("wins"), "the migration text does not say the schedule wins");
+    assert!(migration.contains("schedule wins"), "the migration text does not say \"the schedule wins\"");
+    assert!(
+        migration.contains("complement") || migration.contains("outside the quiet hours"),
+        "the migration text does not say that the active range is the complement of the quiet one"
+    );
     assert!(
         migration.contains("equal") && migration.contains("off"),
         "the migration text does not say that equal start and end means off"

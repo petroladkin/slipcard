@@ -1155,6 +1155,189 @@
       "expectedAfterCloseLocal": "2026-11-10 08:00",
       "closedAt": 1794275400,
       "expectedAfterClose": 1794297600
+    },
+    {
+      "name": "three days off in a row",
+      "startLocal": "2026-11-12 21:50",
+      "expectedLocal": "2026-11-16 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": "off",
+          "saturday": "off",
+          "sunday": "off"
+        }
+      },
+      "start": 1794520200,
+      "expected": 1794816000,
+      "utcOffset": 0
+    },
+    {
+      "name": "six days off in a row",
+      "startLocal": "2026-11-09 21:50",
+      "expectedLocal": "2026-11-16 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": "off",
+          "wednesday": "off",
+          "thursday": "off",
+          "friday": "off",
+          "saturday": "off",
+          "sunday": "off"
+        }
+      },
+      "start": 1794261000,
+      "expected": 1794816000,
+      "utcOffset": 0
+    },
+    {
+      "name": "minute 59 at the start of a range",
+      "startLocal": "2026-11-09 08:00",
+      "expectedLocal": "2026-11-09 08:59",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "tuesday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "wednesday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "thursday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "friday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "saturday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "sunday": {
+            "from": "08:59",
+            "to": "17:59"
+          }
+        }
+      },
+      "start": 1794211200,
+      "expected": 1794214740,
+      "utcOffset": 0
+    },
+    {
+      "name": "minute 59 at the end of a range",
+      "startLocal": "2026-11-09 17:43",
+      "expectedLocal": "2026-11-09 17:58",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "tuesday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "wednesday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "thursday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "friday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "saturday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "sunday": {
+            "from": "08:59",
+            "to": "17:59"
+          }
+        }
+      },
+      "start": 1794246180,
+      "expected": 1794247080,
+      "utcOffset": 0
+    },
+    {
+      "name": "the minute 59 end is outside",
+      "startLocal": "2026-11-09 17:44",
+      "expectedLocal": "2026-11-10 08:59",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "tuesday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "wednesday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "thursday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "friday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "saturday": {
+            "from": "08:59",
+            "to": "17:59"
+          },
+          "sunday": {
+            "from": "08:59",
+            "to": "17:59"
+          }
+        }
+      },
+      "start": 1794246240,
+      "expected": 1794301140,
+      "utcOffset": 0
     }
   ]
 }

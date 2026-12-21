@@ -89,7 +89,9 @@ import SlipcardCore
 
     // AC-1
     @Test func ac1AScheduleWithDaysOffAndCrossingRangesIsReadAndWritten() throws {
-        let mine = schedule(true, week("09:30", "18:00", ["friday": range("18:00", "02:00"), "sunday": "off"]))
+        let mine = schedule(true, week("09:30", "18:00", [
+            "friday": range("18:59", "02:59"), "saturday": range("08:59", "17:59"), "sunday": "off",
+        ]))
         let l = try load(["schedule": mine])
         #expect(l.problems.isEmpty)
         let out = try saved(l.settings)
@@ -192,6 +194,21 @@ import SlipcardCore
         #expect(next == at(1, 8, 0))
     }
 
+    // AC-3: with every day off no popup is ever due, the manual one still comes.
+    @Test func ac3NextWordNowShowsWhenEveryDayIsOff() throws {
+        var days: [String: Any] = [:]
+        for day in Self.days { days[day] = "off" }
+        var s = scheduler(try withSchedule(schedule(true, days)), at(0, 10, 0))
+        for now in [at(0, 12, 0), at(2, 12, 0)] {
+            let shown = s.nextWordNow(now: now)
+            #expect(shown)
+            let closed = now.addingTimeInterval(60)
+            s.popupClosed(now: closed)
+            let next = firstPopup(&s, from: closed)
+            #expect(next == nil)
+        }
+    }
+
     func quiet(_ enabled: Bool, _ start: String, _ end: String) -> [String: Any] {
         [
             "quietHoursEnabled": enabled, "quietHoursStart": start, "quietHoursEnd": end,
@@ -201,7 +218,10 @@ import SlipcardCore
 
     // AC-4
     @Test func ac4QuietHoursBecomeTheirComplementEveryDay() throws {
-        for (start, end, from, to) in [("22:00", "08:00", "08:00", "22:00"), ("12:00", "13:00", "13:00", "12:00")] {
+        for (start, end, from, to) in [
+            ("22:00", "08:00", "08:00", "22:00"), ("12:00", "13:00", "13:00", "12:00"),
+            ("22:30", "07:45", "07:45", "22:30"), ("12:15", "13:59", "13:59", "12:15"),
+        ] {
             for enabled in [true, false] {
                 let out = try saved(try load(quiet(enabled, start, end)).settings)
                 #expect(
@@ -278,6 +298,8 @@ import SlipcardCore
             ("tuesday", range("25:00", "22:00")),
             ("wednesday", range("08:00", "7:00")),
             ("thursday", range("09:00", "09:00")),
+            ("friday", range("08:75", "22:00")),
+            ("saturday", range("08:00", "21:60")),
             ("funday", range("08:00", "22:00")),
         ]
         for (field, value) in bad {
@@ -305,6 +327,17 @@ import SlipcardCore
         #expect(l.settings.intervalMinutes == 5)
         let out = try saved(l.settings)
         #expect(same(out["schedule"], custom))
+
+        for bad in [range("08:75", "22:00"), range("08:00", "08:60")] {
+            let badDays = week("08:00", "22:00", ["friday": bad])
+            let r = SettingsStore.parse(
+                try JSONSerialization.data(withJSONObject: ["schedule": schedule(true, badDays)]),
+                keeping: previous)
+            let refused = r.problems.contains { $0.contains("schedule") && $0.contains("friday") }
+            #expect(refused, "\(r.problems)")
+            let kept = try saved(r.settings)
+            #expect(same(kept["schedule"], custom))
+        }
 
         // A valid one replaces it.
         let newer = schedule(false, week("10:00", "11:00"))
@@ -371,6 +404,30 @@ import SlipcardCore
         #expect(!opening, "\(lines)")
     }
 
+    // AC-6: the due time is found across several days off.
+    @Test func ac6TheStatusLineLooksPastSeveralDaysOff() throws {
+        let days = week(
+            "08:00", "22:00",
+            ["saturday": "off", "sunday": "off", "monday": "off", "tuesday": range("11:45", "20:00")])
+        let lines = menu(try withSchedule(schedule(true, days)), at(4, 23, 0)).stateLines
+        let due = lines.contains { $0.lowercased().contains("next") && $0.contains("11:45") }
+        #expect(due, "\(lines)")
+    }
+
+    // AC-6: with every day off the line says that no popup is coming.
+    @Test func ac6TheStatusLineSaysNoNextPopupWhenEveryDayIsOff() throws {
+        var days: [String: Any] = [:]
+        for day in Self.days { days[day] = "off" }
+        func says(_ enabled: Bool) throws -> Bool {
+            let s = try withSchedule(schedule(enabled, days))
+            return menu(s, at(0, 10, 0)).stateLines.contains { $0.lowercased().contains("no next popup") }
+        }
+        let on = try says(true)
+        #expect(on)
+        let off = try says(false)
+        #expect(!off)
+    }
+
     // AC-8
     @Test func ac8TheExampleFileAndTheDocumentsDescribeTheSchedule() throws {
         let url = Self.repo.appendingPathComponent("docs/settings.example.json")
@@ -394,11 +451,18 @@ import SlipcardCore
         #expect(docs.contains("day off"), "no word on a day off")
         let migration = docs.components(separatedBy: "\n\n")
             .filter { $0.contains("quiethours") || $0.contains("quiet hours") }
+            // One line each, without code marks, so a sentence reads as written.
+            .map {
+                $0.replacingOccurrences(of: "`", with: "")
+                    .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            }
             .joined(separator: "\n")
         let present = migration.contains("quiethours") && migration.contains("schedule")
         #expect(present, "no migration text")
-        let wins = migration.contains("wins")
-        #expect(wins, "the migration text does not say the schedule wins")
+        let wins = migration.contains("schedule wins")
+        #expect(wins, "the migration text does not say \"the schedule wins\"")
+        let complement = migration.contains("complement") || migration.contains("outside the quiet hours")
+        #expect(complement, "the migration text does not say that the active range is the complement of the quiet one")
         let equalOff = migration.contains("equal") && migration.contains("off")
         #expect(equalOff, "the migration text does not say that equal start and end means off")
     }
