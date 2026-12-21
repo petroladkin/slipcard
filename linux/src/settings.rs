@@ -143,6 +143,12 @@ pub fn load(path: &Path) -> Load {
     }
 }
 
+/// `parse` for a file read again: an invalid schedule keeps the one in
+/// `previous`. Stub: `previous` is not used yet.
+pub fn parse_keeping(data: &[u8], _previous: &Settings) -> Load {
+    parse(data)
+}
+
 pub fn parse(data: &[u8]) -> Load {
     let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(data) else {
         return Load {

@@ -121,6 +121,29 @@ fn ac1_a_schedule_with_days_off_and_crossing_ranges_is_read_and_written() {
     assert_eq!(saved(&l.settings, "custom")["schedule"], mine);
 }
 
+// AC-1: every weekday survives a save, as a day off and as its own range.
+#[test]
+fn ac1_every_weekday_round_trips_as_a_day_off_and_as_a_range() {
+    for off_parity in [0, 1] {
+        let week: Map<String, Value> = DAYS
+            .iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let value = if i % 2 == off_parity {
+                    json!("off")
+                } else {
+                    range(&format!("0{i}:1{i}"), &format!("1{i}:2{i}"))
+                };
+                (d.to_string(), value)
+            })
+            .collect();
+        let mine = schedule(true, Value::Object(week));
+        let l = load(&json!({"schedule": mine}));
+        assert!(l.problems.is_empty(), "{:?}", l.problems);
+        assert_eq!(saved(&l.settings, "weekdays")["schedule"], mine);
+    }
+}
+
 // AC-2 AC-7
 #[test]
 fn ac2_ac7_shared_fixture_of_next_popup_times() {
@@ -142,6 +165,14 @@ fn ac2_ac7_shared_fixture_of_next_popup_times() {
         let got = first_popup(&mut s, start);
         if got != case["expected"].as_i64() {
             wrong.push(format!("{}: expected {}, got {got:?}", case["name"], case["expected"]));
+            continue;
+        }
+        if let Some(closed) = case["closedAt"].as_i64() {
+            s.popup_closed(closed);
+            let next = first_popup(&mut s, closed);
+            if next != case["expectedAfterClose"].as_i64() {
+                wrong.push(format!("{}: after close expected {}, got {next:?}", case["name"], case["expectedAfterClose"]));
+            }
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -155,6 +186,30 @@ fn ac2_after_an_inactive_stretch_one_popup_at_the_start_then_the_interval() {
     assert_eq!(first_popup(&mut s, at(0, 21, 50)), Some(at(1, 8, 0)));
     s.popup_closed(at(1, 8, 1));
     assert_eq!(s.next_fire(), Some(at(1, 8, 16)));
+}
+
+// AC-2: the popup after one closed near the end of the range waits for the
+// next range.
+#[test]
+fn ac2_a_popup_closed_near_the_end_of_the_range_waits_for_the_next_one() {
+    let s = with_schedule(schedule(true, days("08:00", "22:00", &[])));
+    let mut s = scheduler(&s, at(0, 21, 0));
+    assert_eq!(first_popup(&mut s, at(0, 21, 0)), Some(at(0, 21, 15)));
+    s.popup_closed(at(0, 21, 50));
+    assert!(!s.tick(at(0, 22, 5)), "a popup outside the range");
+    assert_eq!(first_popup(&mut s, at(0, 22, 5)), Some(at(1, 8, 0)));
+}
+
+// AC-3: before and after the range of a working day.
+#[test]
+fn ac3_next_word_now_shows_outside_the_hours_of_a_working_day() {
+    let s = with_schedule(schedule(true, days("08:00", "22:00", &[])));
+    for (now, next) in [(at(0, 6, 0), at(0, 8, 0)), (at(0, 23, 0), at(1, 8, 0))] {
+        let mut s = scheduler(&s, now);
+        assert!(s.next_word_now(now), "{now}");
+        s.popup_closed(now + 60);
+        assert_eq!(first_popup(&mut s, now + 60), Some(next));
+    }
 }
 
 // AC-3
@@ -213,6 +268,25 @@ fn ac4_saving_a_migrated_file_adds_the_schedule_and_keeps_the_old_and_unknown_ke
     }
 }
 
+// AC-4: unknown keys of every JSON type survive the migration save.
+#[test]
+fn ac4_the_migration_save_keeps_unknown_keys_of_every_type() {
+    let dir = TempDir::new("types");
+    let mut old = quiet(true, "23:00", "07:00");
+    let unknown = json!({"aString": "x", "aNumber": 7, "aFraction": 2.5, "aBool": true,
+                         "anObject": {"a": {"b": 1}}, "anArray": [1, "two"], "aNull": null});
+    for (key, value) in unknown.as_object().unwrap() {
+        old[key] = value.clone();
+    }
+    fs::write(dir.file(), old.to_string()).unwrap();
+    settings::save(&settings::load(&dir.file()).settings, &dir.file()).unwrap();
+    let out = read(&dir.file());
+    assert_eq!(out["schedule"], schedule(true, days("07:00", "23:00", &[])));
+    for (key, value) in unknown.as_object().unwrap() {
+        assert_eq!(out.as_object().unwrap().get(key), Some(value), "{key}");
+    }
+}
+
 // AC-4: the schedule wins once it exists.
 #[test]
 fn ac4_an_existing_schedule_wins_over_the_old_quiet_hours() {
@@ -245,6 +319,25 @@ fn ac5_an_invalid_schedule_is_refused_naming_the_field() {
         assert_eq!(l.settings.interval_minutes, 5);
         assert_eq!(saved(&l.settings, field)["schedule"], default_schedule(), "{field}");
     }
+}
+
+// AC-5: reading the file again keeps the last valid schedule, not the default.
+#[test]
+fn ac5_an_invalid_schedule_on_reload_keeps_the_custom_one() {
+    let custom = schedule(true, days("09:00", "17:00", &[("saturday", json!("off"))]));
+    let previous = with_schedule(custom.clone());
+    let d = days("08:00", "22:00", &[("tuesday", range("25:00", "22:00"))]);
+    let file = json!({"intervalMinutes": 5, "schedule": schedule(true, d)});
+    let l = settings::parse_keeping(file.to_string().as_bytes(), &previous);
+    assert!(l.problems.iter().any(|p| p.contains("schedule") && p.contains("tuesday")), "{:?}", l.problems);
+    assert_eq!(l.settings.interval_minutes, 5);
+    assert_eq!(saved(&l.settings, "reload")["schedule"], custom);
+
+    // A valid one replaces it.
+    let newer = schedule(false, days("10:00", "11:00", &[]));
+    let l = settings::parse_keeping(json!({"schedule": newer}).to_string().as_bytes(), &previous);
+    assert!(l.problems.is_empty(), "{:?}", l.problems);
+    assert_eq!(saved(&l.settings, "reload-valid")["schedule"], newer);
 }
 
 fn menu(s: &Settings, now: i64) -> TrayMenu {
@@ -290,12 +383,43 @@ fn ac6_the_status_line_says_when_the_next_popup_is_due() {
     assert!(!says(&off, at(0, 3, 0), "08:00"));
 }
 
+// AC-6: inside a range the line gives the due popup, not the next opening.
+#[test]
+fn ac6_the_status_line_inside_a_range_says_the_next_due_popup() {
+    let on = with_schedule(schedule(true, days("08:00", "22:00", &[])));
+    let lines = menu(&on, at(0, 10, 0)).state_lines;
+    assert!(lines.iter().any(|l| l.to_lowercase().contains("next") && l.contains("10:15")), "{lines:?}");
+    assert!(!lines.iter().any(|l| l.contains("08:00")), "{lines:?}");
+}
+
 // AC-8
 #[test]
 fn ac8_the_example_file_and_the_documents_describe_the_schedule() {
-    let example = read(&repo("docs/settings.example.json"));
-    assert_eq!(example["schedule"], default_schedule());
-    let docs = fs::read_to_string(repo("docs/development.md")).unwrap();
+    let path = repo("docs/settings.example.json");
+    let example = read(&path);
+    assert_eq!(example["schedule"]["enabled"], json!(false), "the default is off");
+    let week = example["schedule"]["days"].as_object().expect("schedule.days in the example");
+    assert_eq!(week.len(), 7);
+    assert!(week.values().any(|d| d == "off"), "the example shows no day off");
+    assert!(
+        week.values().any(|d| d["from"].as_str().zip(d["to"].as_str()).is_some_and(|(f, t)| t < f)),
+        "the example shows no range across midnight"
+    );
+    let l = settings::load(&path);
+    assert!(l.problems.is_empty(), "{:?}", l.problems);
+
+    let docs = fs::read_to_string(repo("docs/development.md")).unwrap().to_lowercase();
     assert!(docs.contains("`schedule`"), "docs/development.md does not describe `schedule`");
-    assert!(docs.contains("quietHours"), "docs/development.md does not describe the migration");
+    assert!(docs.contains("day off"), "no word on a day off");
+    let migration: String = docs
+        .split("\n\n")
+        .filter(|p| p.contains("quiethours") || p.contains("quiet hours"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(migration.contains("quiethours") && migration.contains("schedule"), "no migration text");
+    assert!(migration.contains("wins"), "the migration text does not say the schedule wins");
+    assert!(
+        migration.contains("equal") && migration.contains("off"),
+        "the migration text does not say that equal start and end means off"
+    );
 }

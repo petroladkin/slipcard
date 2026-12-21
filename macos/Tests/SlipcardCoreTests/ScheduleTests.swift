@@ -96,6 +96,21 @@ import SlipcardCore
         #expect(same(out["schedule"], mine))
     }
 
+    // AC-1: every weekday survives a save, as a day off and as its own range.
+    @Test func ac1EveryWeekdayRoundTripsAsADayOffAndAsARange() throws {
+        for offParity in [0, 1] {
+            var days: [String: Any] = [:]
+            for (i, day) in Self.days.enumerated() {
+                days[day] = i % 2 == offParity ? "off" : range("0\(i):1\(i)", "1\(i):2\(i)")
+            }
+            let mine = schedule(true, days)
+            let l = try load(["schedule": mine])
+            #expect(l.problems.isEmpty)
+            let out = try saved(l.settings)
+            #expect(same(out["schedule"], mine))
+        }
+    }
+
     // AC-2 AC-7
     @Test func ac2Ac7SharedFixtureOfNextPopupTimes() throws {
         let fixture = try object(at: Self.repo.appendingPathComponent("testdata/schedule/cases.json"))
@@ -119,6 +134,13 @@ import SlipcardCore
             let expected = (c["expected"] as? Double).map { Date(timeIntervalSince1970: $0) }
             let got = firstPopup(&s, from: start)
             #expect(got == expected, "\(name)")
+            if got == expected, let closedAt = c["closedAt"] as? Double {
+                let closed = Date(timeIntervalSince1970: closedAt)
+                s.popupClosed(now: closed)
+                let next = firstPopup(&s, from: closed)
+                let after = (c["expectedAfterClose"] as? Double).map { Date(timeIntervalSince1970: $0) }
+                #expect(next == after, "\(name): after close")
+            }
         }
     }
 
@@ -130,6 +152,33 @@ import SlipcardCore
         s.popupClosed(now: at(1, 8, 1))
         let next = s.nextFire
         #expect(next == at(1, 8, 16))
+    }
+
+    // AC-2: the popup after one closed near the end of the range waits for the
+    // next range.
+    @Test func ac2APopupClosedNearTheEndOfTheRangeWaitsForTheNextOne() throws {
+        var s = scheduler(try withSchedule(schedule(true, week("08:00", "22:00"))), at(0, 21, 0))
+        let first = firstPopup(&s, from: at(0, 21, 0))
+        #expect(first == at(0, 21, 15))
+        s.popupClosed(now: at(0, 21, 50))
+        let outside = s.tick(now: at(0, 22, 5))
+        #expect(!outside, "a popup outside the range")
+        let next = firstPopup(&s, from: at(0, 22, 5))
+        #expect(next == at(1, 8, 0))
+    }
+
+    // AC-3: before and after the range of a working day.
+    @Test func ac3NextWordNowShowsOutsideTheHoursOfAWorkingDay() throws {
+        let settings = try withSchedule(schedule(true, week("08:00", "22:00")))
+        for (now, expected) in [(at(0, 6, 0), at(0, 8, 0)), (at(0, 23, 0), at(1, 8, 0))] {
+            var s = scheduler(settings, now)
+            let shown = s.nextWordNow(now: now)
+            #expect(shown)
+            let closed = now.addingTimeInterval(60)
+            s.popupClosed(now: closed)
+            let next = firstPopup(&s, from: closed)
+            #expect(next == expected)
+        }
     }
 
     // AC-3
@@ -192,6 +241,28 @@ import SlipcardCore
         }
     }
 
+    // AC-4: unknown keys of every JSON type survive the migration save.
+    @Test func ac4TheMigrationSaveKeepsUnknownKeysOfEveryType() throws {
+        let url = temp()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let unknown: [String: Any] = [
+            "aString": "x", "aNumber": 7, "aFraction": 2.5, "aBool": true,
+            "anObject": ["a": ["b": 1]], "anArray": [1, "two"] as [Any], "aNull": NSNull(),
+        ]
+        try write(quiet(true, "23:00", "07:00").merging(unknown) { _, new in new }, to: url)
+        try SettingsStore.save(SettingsStore.load(from: url).settings, to: url)
+        let out = try object(at: url)
+        #expect(same(out["schedule"], schedule(true, week("07:00", "23:00"))))
+        // As JSON text: NSNumber takes true and 1 for equal.
+        func json(_ value: Any?) -> Data? {
+            value.flatMap { try? JSONSerialization.data(withJSONObject: ["v": $0], options: [.sortedKeys]) }
+        }
+        for (key, value) in unknown {
+            let kept = json(out[key]) == json(value)
+            #expect(kept, "\(key)")
+        }
+    }
+
     // AC-4: the schedule wins once it exists.
     @Test func ac4AnExistingScheduleWinsOverTheOldQuietHours() throws {
         var file = quiet(true, "09:00", "20:00")
@@ -220,6 +291,28 @@ import SlipcardCore
             let out = try saved(l.settings)
             #expect(same(out["schedule"], defaultSchedule), "\(field)")
         }
+    }
+
+    // AC-5: reading the file again keeps the last valid schedule, not the default.
+    @Test func ac5AnInvalidScheduleOnReloadKeepsTheCustomOne() throws {
+        let custom = schedule(true, week("09:00", "17:00", ["saturday": "off"]))
+        let previous = try withSchedule(custom)
+        let days = week("08:00", "22:00", ["tuesday": range("25:00", "22:00")])
+        let file: [String: Any] = ["intervalMinutes": 5, "schedule": schedule(true, days)]
+        let l = SettingsStore.parse(try JSONSerialization.data(withJSONObject: file), keeping: previous)
+        let named = l.problems.contains { $0.contains("schedule") && $0.contains("tuesday") }
+        #expect(named, "\(l.problems)")
+        #expect(l.settings.intervalMinutes == 5)
+        let out = try saved(l.settings)
+        #expect(same(out["schedule"], custom))
+
+        // A valid one replaces it.
+        let newer = schedule(false, week("10:00", "11:00"))
+        let valid = SettingsStore.parse(
+            try JSONSerialization.data(withJSONObject: ["schedule": newer]), keeping: previous)
+        #expect(valid.problems.isEmpty)
+        let replaced = try saved(valid.settings)
+        #expect(same(replaced["schedule"], newer))
     }
 
     func menu(_ s: Settings, _ now: Date) -> TrayMenu {
@@ -268,12 +361,45 @@ import SlipcardCore
         #expect(!whenOff)
     }
 
+    // AC-6: inside a range the line gives the due popup, not the next opening.
+    @Test func ac6TheStatusLineInsideARangeSaysTheNextDuePopup() throws {
+        let on = try withSchedule(schedule(true, week("08:00", "22:00")))
+        let lines = menu(on, at(0, 10, 0)).stateLines
+        let due = lines.contains { $0.lowercased().contains("next") && $0.contains("10:15") }
+        #expect(due, "\(lines)")
+        let opening = lines.contains { $0.contains("08:00") }
+        #expect(!opening, "\(lines)")
+    }
+
     // AC-8
     @Test func ac8TheExampleFileAndTheDocumentsDescribeTheSchedule() throws {
-        let example = try object(at: Self.repo.appendingPathComponent("docs/settings.example.json"))
-        #expect(same(example["schedule"], defaultSchedule))
+        let url = Self.repo.appendingPathComponent("docs/settings.example.json")
+        let example = try object(at: url)
+        let s = try #require(example["schedule"] as? [String: Any], "no schedule in the example")
+        #expect(s["enabled"] as? Bool == false, "the default is off")
+        let days = try #require(s["days"] as? [String: Any])
+        #expect(days.count == 7)
+        let dayOff = days.values.contains { $0 as? String == "off" }
+        #expect(dayOff, "the example shows no day off")
+        let crossing = days.values.contains {
+            guard let r = $0 as? [String: String], let from = r["from"], let to = r["to"] else { return false }
+            return to < from
+        }
+        #expect(crossing, "the example shows no range across midnight")
+        #expect(SettingsStore.load(from: url).problems.isEmpty)
+
         let docs = try String(contentsOf: Self.repo.appendingPathComponent("docs/development.md"), encoding: .utf8)
+            .lowercased()
         #expect(docs.contains("`schedule`"), "docs/development.md does not describe `schedule`")
-        #expect(docs.contains("quietHours"), "docs/development.md does not describe the migration")
+        #expect(docs.contains("day off"), "no word on a day off")
+        let migration = docs.components(separatedBy: "\n\n")
+            .filter { $0.contains("quiethours") || $0.contains("quiet hours") }
+            .joined(separator: "\n")
+        let present = migration.contains("quiethours") && migration.contains("schedule")
+        #expect(present, "no migration text")
+        let wins = migration.contains("wins")
+        #expect(wins, "the migration text does not say the schedule wins")
+        let equalOff = migration.contains("equal") && migration.contains("off")
+        #expect(equalOff, "the migration text does not say that equal start and end means off")
     }
 }

@@ -136,6 +136,12 @@ public enum SettingsStore {
         return parse(data)
     }
 
+    /// `parse` for a file read again: an invalid schedule keeps the one in
+    /// `previous`. Stub: `previous` is not used yet.
+    public static func parse(_ data: Data, keeping previous: Settings) -> SettingsLoad {
+        parse(data)
+    }
+
     public static func parse(_ data: Data) -> SettingsLoad {
         guard let object = try? JSONSerialization.jsonObject(with: data),
             let dict = object as? [String: Any]
