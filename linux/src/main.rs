@@ -20,6 +20,9 @@ mod autostart;
 mod card_text;
 mod countdown;
 mod flow;
+#[cfg(test)]
+#[path = "schedule/tests.rs"]
+mod schedule_tests;
 #[allow(dead_code)]
 mod scheduler;
 #[allow(dead_code)]

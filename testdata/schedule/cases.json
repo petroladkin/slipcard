@@ -1,0 +1,890 @@
+{
+  "comment": "Weekly schedule: the first popup of a scheduler started at 'start' (Unix seconds). utcOffset applies before offsetChange.at. A null expected means no popup at all.",
+  "cases": [
+    {
+      "name": "inside the active range",
+      "startLocal": "2026-11-09 10:00",
+      "expectedLocal": "2026-11-09 10:15",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794218400,
+      "expected": 1794219300,
+      "utcOffset": 0
+    },
+    {
+      "name": "due before the range starts",
+      "startLocal": "2026-11-09 06:00",
+      "expectedLocal": "2026-11-09 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794204000,
+      "expected": 1794211200,
+      "utcOffset": 0
+    },
+    {
+      "name": "due after the range ends",
+      "startLocal": "2026-11-09 21:50",
+      "expectedLocal": "2026-11-10 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794261000,
+      "expected": 1794297600,
+      "utcOffset": 0
+    },
+    {
+      "name": "the end of the range is outside it",
+      "startLocal": "2026-11-09 21:45",
+      "expectedLocal": "2026-11-10 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794260700,
+      "expected": 1794297600,
+      "utcOffset": 0
+    },
+    {
+      "name": "the start of the range is inside it",
+      "startLocal": "2026-11-09 07:45",
+      "expectedLocal": "2026-11-09 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794210300,
+      "expected": 1794211200,
+      "utcOffset": 0
+    },
+    {
+      "name": "schedule off ignores days off",
+      "startLocal": "2026-11-09 23:00",
+      "expectedLocal": "2026-11-09 23:15",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": false,
+        "days": {
+          "monday": "off",
+          "tuesday": "off",
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794265200,
+      "expected": 1794266100,
+      "utcOffset": 0
+    },
+    {
+      "name": "a day off waits for the next day",
+      "startLocal": "2026-11-10 09:00",
+      "expectedLocal": "2026-11-11 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": "off",
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794301200,
+      "expected": 1794384000,
+      "utcOffset": 0
+    },
+    {
+      "name": "two days off in a row",
+      "startLocal": "2026-11-13 21:50",
+      "expectedLocal": "2026-11-16 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": "off",
+          "sunday": "off"
+        }
+      },
+      "start": 1794606600,
+      "expected": 1794816000,
+      "utcOffset": 0
+    },
+    {
+      "name": "each weekday has its own range",
+      "startLocal": "2026-11-09 21:50",
+      "expectedLocal": "2026-11-10 11:30",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "11:30",
+            "to": "12:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794261000,
+      "expected": 1794310200,
+      "utcOffset": 0
+    },
+    {
+      "name": "a range across midnight goes on after it",
+      "startLocal": "2026-11-10 00:30",
+      "expectedLocal": "2026-11-10 00:45",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "18:00",
+            "to": "02:00"
+          },
+          "tuesday": {
+            "from": "09:00",
+            "to": "17:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794270600,
+      "expected": 1794271500,
+      "utcOffset": 0
+    },
+    {
+      "name": "after the crossing range ends the day's own range comes",
+      "startLocal": "2026-11-10 01:50",
+      "expectedLocal": "2026-11-10 09:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "18:00",
+            "to": "02:00"
+          },
+          "tuesday": {
+            "from": "09:00",
+            "to": "17:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794275400,
+      "expected": 1794301200,
+      "utcOffset": 0
+    },
+    {
+      "name": "a crossing range is cut at midnight by a day off",
+      "startLocal": "2026-11-09 23:50",
+      "expectedLocal": "2026-11-11 09:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "18:00",
+            "to": "02:00"
+          },
+          "tuesday": "off",
+          "wednesday": {
+            "from": "09:00",
+            "to": "17:00"
+          },
+          "thursday": {
+            "from": "09:00",
+            "to": "17:00"
+          },
+          "friday": {
+            "from": "09:00",
+            "to": "17:00"
+          },
+          "saturday": {
+            "from": "09:00",
+            "to": "17:00"
+          },
+          "sunday": {
+            "from": "09:00",
+            "to": "17:00"
+          }
+        }
+      },
+      "start": 1794268200,
+      "expected": 1794387600,
+      "utcOffset": 0
+    },
+    {
+      "name": "before midnight of a crossing range into a day off",
+      "startLocal": "2026-11-09 23:30",
+      "expectedLocal": "2026-11-09 23:45",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "18:00",
+            "to": "02:00"
+          },
+          "tuesday": "off",
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794267000,
+      "expected": 1794267900,
+      "utcOffset": 0
+    },
+    {
+      "name": "a crossing range belongs to the day it starts",
+      "startLocal": "2026-11-09 01:00",
+      "expectedLocal": "2026-11-09 18:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "18:00",
+            "to": "02:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": "off"
+        }
+      },
+      "start": 1794186000,
+      "expected": 1794247200,
+      "utcOffset": 0
+    },
+    {
+      "name": "sunday's crossing range reaches into monday",
+      "startLocal": "2026-11-09 01:00",
+      "expectedLocal": "2026-11-09 01:15",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "18:00",
+            "to": "02:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "18:00",
+            "to": "02:00"
+          }
+        }
+      },
+      "start": 1794186000,
+      "expected": 1794186900,
+      "utcOffset": 0
+    },
+    {
+      "name": "weekday change at midnight into an active day",
+      "startLocal": "2026-11-09 23:50",
+      "expectedLocal": "2026-11-10 00:05",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": "off",
+          "tuesday": {
+            "from": "00:00",
+            "to": "12:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794268200,
+      "expected": 1794269100,
+      "utcOffset": 0
+    },
+    {
+      "name": "a day off ends at midnight",
+      "startLocal": "2026-11-09 20:00",
+      "expectedLocal": "2026-11-10 00:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": "off",
+          "tuesday": {
+            "from": "00:00",
+            "to": "12:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794254400,
+      "expected": 1794268800,
+      "utcOffset": 0
+    },
+    {
+      "name": "every day off",
+      "startLocal": "2026-11-09 10:00",
+      "expectedLocal": null,
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": "off",
+          "tuesday": "off",
+          "wednesday": "off",
+          "thursday": "off",
+          "friday": "off",
+          "saturday": "off",
+          "sunday": "off"
+        }
+      },
+      "start": 1794218400,
+      "expected": null,
+      "utcOffset": 0
+    },
+    {
+      "name": "local time of another zone",
+      "startLocal": "2026-11-09 21:50",
+      "expectedLocal": "2026-11-10 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1794253800,
+      "expected": 1794290400,
+      "utcOffset": 7200
+    },
+    {
+      "name": "summer time starts in the night",
+      "startLocal": "2027-03-27 22:30",
+      "expectedLocal": "2027-03-28 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1806179400,
+      "expected": 1806210000,
+      "utcOffset": 7200,
+      "offsetChange": {
+        "at": 1806195600,
+        "utcOffset": 10800
+      }
+    },
+    {
+      "name": "summer time ends in the night",
+      "startLocal": "2026-10-24 22:30",
+      "expectedLocal": "2026-10-25 08:00",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1792870200,
+      "expected": 1792908000,
+      "utcOffset": 10800,
+      "offsetChange": {
+        "at": 1792890000,
+        "utcOffset": 7200
+      }
+    },
+    {
+      "name": "summer time starts inside a crossing range",
+      "startLocal": "2027-03-28 02:50",
+      "expectedLocal": "2027-03-28 04:05",
+      "intervalMinutes": 15,
+      "schedule": {
+        "enabled": true,
+        "days": {
+          "monday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "tuesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "wednesday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "thursday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "friday": {
+            "from": "08:00",
+            "to": "22:00"
+          },
+          "saturday": {
+            "from": "22:00",
+            "to": "05:00"
+          },
+          "sunday": {
+            "from": "08:00",
+            "to": "22:00"
+          }
+        }
+      },
+      "start": 1806195000,
+      "expected": 1806195900,
+      "utcOffset": 7200,
+      "offsetChange": {
+        "at": 1806195600,
+        "utcOffset": 10800
+      }
+    }
+  ]
+}
