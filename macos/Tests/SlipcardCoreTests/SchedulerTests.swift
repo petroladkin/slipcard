@@ -151,7 +151,16 @@ import SlipcardCore
             let ok = !s.tick(now: at("11:15"))
             #expect(ok)
         }
-        #expect(s.nextFire == at("11:16"))
+        // One interval after the pause ends, as when it is chosen between popups.
+        #expect(s.nextFire == at("11:31"))
+        do {
+            let ok = !s.tick(now: at("11:16"))
+            #expect(ok)
+        }
+        do {
+            let ok = s.tick(now: at("11:31"))
+            #expect(ok)
+        }
     }
 
     // MARK: AC-3 quiet hours

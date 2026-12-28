@@ -23,11 +23,13 @@ pub enum Step {
 pub struct PopupFlow {
     scheduler: Scheduler,
     anki: State,
+    /// The fetch that is out was started by the timer, not by hand.
+    timed_fetch: bool,
 }
 
 impl PopupFlow {
     pub fn new(scheduler: Scheduler) -> Self {
-        PopupFlow { scheduler, anki: State::Unknown }
+        PopupFlow { scheduler, anki: State::Unknown, timed_fetch: false }
     }
 
     /// The connection state as of the last fetch, for the log and the tray.
@@ -42,21 +44,27 @@ impl PopupFlow {
 
     /// The timer fired.
     pub fn timer_fired(&mut self, now: i64) -> Step {
-        if self.scheduler.tick(now) { Step::Fetch } else { Step::Wait }
+        self.timed_fetch = self.scheduler.tick(now);
+        if self.timed_fetch { Step::Fetch } else { Step::Wait }
     }
 
     /// "Next word now": at once, unless a popup is up.
     pub fn next_word_now(&mut self, now: i64) -> Step {
+        // Also when the timer's fetch is still out: now the card is wanted.
+        self.timed_fetch = false;
         if self.scheduler.next_word_now(now) { Step::Fetch } else { Step::Wait }
     }
 
     /// The fetch finished: a card is shown; no card due, or an error, means
-    /// no popup and one more interval to wait.
+    /// no popup and one more interval to wait. So does a pause chosen while
+    /// the timer's fetch was out; a card asked for by hand is still shown.
     pub fn fetched(&mut self, result: Result<Option<Card>, anki::Error>, now: i64) -> Step {
         match result {
             Ok(Some(card)) => {
                 self.anki = State::Connected;
-                return Step::Present(card);
+                if !(self.timed_fetch && self.scheduler.is_paused(now)) {
+                    return Step::Present(card);
+                }
             }
             Ok(None) => self.anki = State::Connected,
             Err(e) => self.anki = State::Failed(e),
@@ -81,6 +89,14 @@ impl PopupFlow {
 
     pub fn pause_for_an_hour(&mut self, now: i64) {
         self.scheduler.pause_for_an_hour(now);
+    }
+
+    pub fn pause_until_resumed(&mut self, now: i64) {
+        self.scheduler.pause_until_resumed(now);
+    }
+
+    pub fn pause(&self, now: i64) -> Option<crate::scheduler::Pause> {
+        self.scheduler.pause(now)
     }
 
     pub fn resume(&mut self, now: i64) {
@@ -110,6 +126,7 @@ impl PopupFlow {
             anki: self.anki.clone(),
             due_count,
             paused_until: self.scheduler.paused_until(now),
+            paused_until_resumed: self.scheduler.is_paused_until_resumed(),
             quiet_until: self.scheduler.is_quiet(now).then(|| self.scheduler.quiet_end_after(now)),
             settings_warning,
             save_problem,
@@ -373,6 +390,41 @@ mod tests {
         assert_eq!(f.next_word_now(START), Step::Fetch);
         f.fetched(Ok(Some(card())), START);
         assert_eq!(f.next_word_now(START + 5), Step::Wait);
+    }
+
+    #[test]
+    fn a_pause_during_the_timers_fetch_shows_no_popup() {
+        let due = START + 900;
+        for hour in [true, false] {
+            let mut f = flow();
+            assert_eq!(f.timer_fired(due), Step::Fetch);
+            if hour { f.pause_for_an_hour(due + 1) } else { f.pause_until_resumed(due + 1) }
+            assert_eq!(f.fetched(Ok(Some(card())), due + 2), Step::Wait);
+            assert_eq!(f.next_fire(), hour.then_some(due + 1 + 3600 + 900));
+        }
+    }
+
+    #[test]
+    fn a_card_asked_for_by_hand_comes_during_a_pause() {
+        let mut f = flow();
+        f.pause_until_resumed(START);
+        assert_eq!(f.next_word_now(START + 1), Step::Fetch);
+        assert!(matches!(f.fetched(Ok(Some(card())), START + 2), Step::Present(_)));
+        // Asked for while the timer's fetch was still out.
+        let mut f = flow();
+        assert_eq!(f.timer_fired(START + 900), Step::Fetch);
+        f.pause_until_resumed(START + 901);
+        assert_eq!(f.next_word_now(START + 902), Step::Wait);
+        assert!(matches!(f.fetched(Ok(Some(card())), START + 903), Step::Present(_)));
+    }
+
+    #[test]
+    fn a_pause_and_resume_during_the_timers_fetch_still_shows_the_card() {
+        let mut f = flow();
+        assert_eq!(f.timer_fired(START + 900), Step::Fetch);
+        f.pause_until_resumed(START + 901);
+        f.resume(START + 902);
+        assert!(matches!(f.fetched(Ok(Some(card())), START + 903), Step::Present(_)));
     }
 
     #[test]

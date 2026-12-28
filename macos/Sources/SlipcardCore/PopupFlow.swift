@@ -17,6 +17,8 @@ public struct PopupFlow: Sendable {
     public private(set) var scheduler: Scheduler
     /// The connection state as of the last fetch, for the log and the tray.
     public private(set) var anki: AnkiState = .unknown
+    /// The fetch that is out was started by the timer, not by hand.
+    private var timedFetch = false
 
     public init(scheduler: Scheduler) {
         self.scheduler = scheduler
@@ -27,21 +29,25 @@ public struct PopupFlow: Sendable {
 
     /// The timer fired.
     public mutating func timerFired(now: Date) -> Step {
-        scheduler.tick(now: now) ? .fetch : .wait
+        timedFetch = scheduler.tick(now: now)
+        return timedFetch ? .fetch : .wait
     }
 
     /// "Next word now" from the menu: at once, unless a popup is up.
     public mutating func nextWordNow(now: Date) -> Step {
-        scheduler.nextWordNow(now: now) ? .fetch : .wait
+        // Also when the timer's fetch is still out: now the card is wanted.
+        timedFetch = false
+        return scheduler.nextWordNow(now: now) ? .fetch : .wait
     }
 
     /// The fetch finished: a card is shown; no card due, or an error, means
-    /// no popup and one more interval to wait.
+    /// no popup and one more interval to wait. So does a pause chosen while
+    /// the timer's fetch was out; a card asked for by hand is still shown.
     public mutating func fetched(_ result: Result<Card?, any Error>, now: Date) -> Step {
         switch result {
         case .success(let card?):
             anki = .connected
-            return .present(card)
+            if !(timedFetch && scheduler.isPaused(now: now)) { return .present(card) }
         case .success(nil):
             anki = .connected
         case .failure(let error):
@@ -65,6 +71,12 @@ public struct PopupFlow: Sendable {
 
     public mutating func pauseForAnHour(now: Date) { scheduler.pauseForAnHour(now: now) }
 
+    public mutating func pauseUntilResumed(now: Date) { scheduler.pauseUntilResumed(now: now) }
+
+    public func pause(now: Date) -> Pause? { scheduler.pause(now: now) }
+
+    public mutating func restore(_ pause: Pause?, now: Date) { scheduler.restore(pause, now: now) }
+
     public mutating func resume(now: Date) { scheduler.resume(now: now) }
 
     /// New interval or quiet hours from the tray; the wait restarts.
@@ -79,11 +91,13 @@ public struct PopupFlow: Sendable {
     public func trayState(
         now: Date, dueCount: Int?, settings: Settings, settingsWarning: String?, saveProblem: String?
     ) -> TrayState {
-        TrayState(
+        var state = TrayState(
             anki: anki, dueCount: dueCount,
-            pausedUntil: scheduler.isPaused(now: now) ? scheduler.pausedUntil : nil,
+            pausedUntil: scheduler.pausedUntil.flatMap { now < $0 ? $0 : nil },
             quietUntil: scheduler.isQuiet(now) ? scheduler.quietEnd(after: now) : nil,
             settingsWarning: settingsWarning, saveProblem: saveProblem, settings: settings)
+        state.pausedUntilResumed = scheduler.pausedUntilResumed
+        return state
     }
 }
 

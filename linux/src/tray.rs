@@ -67,7 +67,7 @@ fn to_ksni(item: &Item) -> MenuItem<Tray> {
     match &item.kind {
         Kind::Separator => MenuItem::Separator,
         Kind::Info => StandardItem { label: item.title.clone(), enabled: false, ..Default::default() }.into(),
-        Kind::Action(a) => StandardItem { label: item.title.clone(), activate: send(*a), ..Default::default() }.into(),
+        Kind::Action(a) => StandardItem { label: item.title.clone(), enabled: item.enabled, activate: send(*a), ..Default::default() }.into(),
         Kind::Toggle(a, checked) => {
             CheckmarkItem { label: item.title.clone(), checked: *checked, activate: send(*a), ..Default::default() }.into()
         }
@@ -129,6 +129,7 @@ mod tests {
                 "Next word now",
                 "Next word in 5 s",
                 "Pause for an hour",
+                "Pause until resumed",
                 "[ ] Quiet hours 22:00–08:00",
                 "Interval >",
                 "-",
@@ -147,7 +148,7 @@ mod tests {
         let items = t.menu();
         let MenuItem::Standard(next) = &items[2] else { panic!("Next word now") };
         (next.activate)(&mut t);
-        let MenuItem::SubMenu(interval) = &items[6] else { panic!("Interval") };
+        let MenuItem::SubMenu(interval) = &items[7] else { panic!("Interval") };
         let MenuItem::Checkmark(thirty) = &interval.submenu[3] else { panic!("30 min") };
         (thirty.activate)(&mut t);
         t.menu_about_to_show();

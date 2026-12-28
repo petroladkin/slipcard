@@ -40,9 +40,14 @@ The pictures are from macOS, with a demo deck.
   Space, over full-screen apps. On Pop!_OS COSMIC it is a layer-shell overlay:
   not tiled, centred, never given the keyboard.
 - **The tray / menu bar.** Whether Anki is reachable and how many cards are
-  due; **Next word now** (or in 5 s); **Pause for an hour**; quiet hours
-  (22:00–08:00 by default); the interval (5–60 min); the settings file;
-  start at login.
+  due; **Next word now** (or in 5 s); **Pause for an hour** and **Pause until
+  resumed**; quiet hours (22:00–08:00 by default); the interval (5–60 min);
+  the settings file; start at login.
+- **Two pauses.** Pause for an hour shows no popup until the hour is over;
+  Pause until resumed shows none until you choose Resume. Either way the
+  first popup after the pause comes one interval later, and Next word now
+  still works. A pause survives a restart, belongs to one machine and is
+  never synced.
 - **Anki stays in charge.** Cards come from Anki through the
   [AnkiConnect](https://foosoft.net/projects/anki-connect/) add-on
   (`is:due -is:suspended` by default, any Anki search you like), and grades

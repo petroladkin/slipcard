@@ -125,6 +125,39 @@ struct CardTextSample: Decodable {
         #expect(f.nextWordNow(now: start.addingTimeInterval(5)) == .wait)
     }
 
+    @Test func aPauseDuringTheTimersFetchShowsNoPopup() {
+        let due = start.addingTimeInterval(900)
+        for hour in [true, false] {
+            var f = flow()
+            #expect(f.timerFired(now: due) == .fetch)
+            let chosen = due.addingTimeInterval(1)
+            if hour { f.pauseForAnHour(now: chosen) } else { f.pauseUntilResumed(now: chosen) }
+            #expect(f.fetched(.success(card), now: due.addingTimeInterval(2)) == .wait)
+            #expect(f.nextFire == (hour ? chosen.addingTimeInterval(3600 + 900) : nil))
+        }
+    }
+
+    @Test func aCardAskedForByHandComesDuringAPause() {
+        var f = flow()
+        f.pauseUntilResumed(now: start)
+        #expect(f.nextWordNow(now: start.addingTimeInterval(1)) == .fetch)
+        #expect(f.fetched(.success(card), now: start.addingTimeInterval(2)) == .present(card))
+        // Asked for while the timer's fetch was still out.
+        var g = flow()
+        #expect(g.timerFired(now: start.addingTimeInterval(900)) == .fetch)
+        g.pauseUntilResumed(now: start.addingTimeInterval(901))
+        #expect(g.nextWordNow(now: start.addingTimeInterval(902)) == .wait)
+        #expect(g.fetched(.success(card), now: start.addingTimeInterval(903)) == .present(card))
+    }
+
+    @Test func aPauseAndResumeDuringTheTimersFetchStillShowsTheCard() {
+        var f = flow()
+        #expect(f.timerFired(now: start.addingTimeInterval(900)) == .fetch)
+        f.pauseUntilResumed(now: start.addingTimeInterval(901))
+        f.resume(now: start.addingTimeInterval(902))
+        #expect(f.fetched(.success(card), now: start.addingTimeInterval(903)) == .present(card))
+    }
+
     @Test func wakeRestartsTheWait() {
         var f = flow()
         let t = start.addingTimeInterval(3 * 3600)

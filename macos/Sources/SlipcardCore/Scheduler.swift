@@ -31,6 +31,7 @@ public struct Scheduler: Sendable {
 
     public private(set) var phase: Phase
     public private(set) var pausedUntil: Date?
+    public private(set) var pausedUntilResumed = false
     public private(set) var interval: TimeInterval
     public private(set) var quietHours: (start: ClockTime, end: ClockTime)?
     private let utcOffset: UTCOffset
@@ -51,12 +52,24 @@ public struct Scheduler: Sendable {
     public mutating func apply(_ settings: Settings, now: Date) {
         interval = TimeInterval(settings.intervalMinutes * 60)
         quietHours = settings.quietHoursEnabled ? (settings.quietHoursStart, settings.quietHoursEnd) : nil
-        if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
+        restartWait(now: now)
+    }
+
+    /// The wait before the next popup: one interval from `now`, or from the
+    /// end of the hour pause running at `now`.
+    private func wait(from now: Date) -> Phase {
+        let start = pausedUntil.map { max($0, now) } ?? now
+        return .waiting(due: start.addingTimeInterval(interval))
+    }
+
+    private mutating func restartWait(now: Date) {
+        if case .waiting = phase { phase = wait(from: now) }
     }
 
     /// When the app should arm its timer next; nil while a popup is shown.
     public var nextFire: Date? {
         guard case .waiting(let due) = phase else { return nil }
+        if pausedUntilResumed { return nil }
         if let p = pausedUntil, due < p { return p }
         return isQuiet(due) ? quietEnd(after: due) : due
     }
@@ -64,6 +77,7 @@ public struct Scheduler: Sendable {
     /// Called when the timer fires (or at any time). True: show a popup now.
     public mutating func tick(now: Date) -> Bool {
         guard case .waiting(let due) = phase else { return false }
+        if pausedUntilResumed { return false }
         if let p = pausedUntil {
             if now < p { return false }
             pausedUntil = nil
@@ -84,22 +98,53 @@ public struct Scheduler: Sendable {
 
     /// The popup closed (answered, closed or timed out).
     public mutating func popupClosed(now: Date) {
-        phase = .waiting(due: now.addingTimeInterval(interval))
+        phase = wait(from: now)
     }
 
     public mutating func pauseForAnHour(now: Date) {
-        let end = now.addingTimeInterval(Self.pauseLength)
-        pausedUntil = end
-        if case .waiting = phase { phase = .waiting(due: end.addingTimeInterval(interval)) }
+        pausedUntilResumed = false
+        pausedUntil = now.addingTimeInterval(Self.pauseLength)
+        restartWait(now: now)
     }
 
     public mutating func resume(now: Date) {
-        guard pausedUntil != nil else { return }
+        // An hour that is already over changed the wait when it was chosen.
+        let wasPaused = isPaused(now: now)
         pausedUntil = nil
-        if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
+        pausedUntilResumed = false
+        if wasPaused { restartWait(now: now) }
     }
 
-    public func isPaused(now: Date) -> Bool { pausedUntil.map { now < $0 } ?? false }
+    /// No popup until `resume`; "next word now" still works.
+    public mutating func pauseUntilResumed(now: Date) {
+        pausedUntil = nil
+        pausedUntilResumed = true
+    }
+
+    /// The pause to keep in the state file; nil when none runs at `now`.
+    public func pause(now: Date) -> Pause? {
+        if pausedUntilResumed { return .untilResumed }
+        if let p = pausedUntil, now < p { return .forAnHour(until: p) }
+        return nil
+    }
+
+    /// A pause found at start (from the state file). An hour pause already
+    /// over is dropped; nothing is shown or caught up either way.
+    public mutating func restore(_ pause: Pause?, now: Date) {
+        switch pause {
+        case nil: break
+        case .untilResumed: pauseUntilResumed(now: now)
+        case .forAnHour(let until):
+            guard until > now else { return }
+            pausedUntilResumed = false
+            pausedUntil = until
+            restartWait(now: now)
+        }
+    }
+
+    public func isPaused(now: Date) -> Bool {
+        pausedUntilResumed || (pausedUntil.map { now < $0 } ?? false)
+    }
 
     /// "Next word now": true unless a popup is already on screen.
     public mutating func nextWordNow(now: Date) -> Bool {
@@ -110,7 +155,7 @@ public struct Scheduler: Sendable {
 
     /// The machine woke up: one interval from now before the next popup.
     public mutating func didWake(now: Date) {
-        if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
+        restartWait(now: now)
     }
 
     // MARK: quiet hours

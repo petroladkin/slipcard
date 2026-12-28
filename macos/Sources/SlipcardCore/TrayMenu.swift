@@ -6,6 +6,7 @@ public enum TrayAction: Equatable, Sendable {
     /// Leaves time to switch to a full-screen app and start typing.
     case nextWordSoon
     case pause
+    case pauseUntilResumed
     case resume
     case toggleQuietHours
     case setInterval(minutes: Int)
@@ -73,16 +74,26 @@ public struct TrayState: Equatable, Sendable {
     public var dueCount: Int?
     /// Set while a pause runs.
     public var pausedUntil: Date?
+    /// Set while a pause until resumed runs.
+    public var pausedUntilResumed = false
     /// Set while quiet hours run: when they end.
     public var quietUntil: Date?
     /// The settings file cannot be used (its menu warning).
     public var settingsWarning: String?
     /// The last change from the tray could not be written.
     public var saveProblem: String?
+    /// The last change of the pause could not be written to its state file.
+    public var pauseProblem: String?
     public var settings: Settings
     public var startAtLogin: LoginItem
     /// The last Start at login change failed.
     public var loginProblem: String?
+    /// The line for "this machine is not the active one", when it holds.
+    public var inactiveMachine: String?
+    /// The line for "outside the schedule", when it holds.
+    public var outsideSchedule: String?
+    /// The line for demo mode, when it holds.
+    public var demoMode: String?
 
     public init(
         anki: AnkiState = .unknown, dueCount: Int? = nil, pausedUntil: Date? = nil,
@@ -117,6 +128,8 @@ public struct TrayMenu: Equatable, Sendable {
 
         public let title: String
         public let kind: Kind
+        /// False for an item shown greyed out that cannot be chosen.
+        public var enabled = true
 
         public static let separator = Item(title: "", kind: .separator)
     }
@@ -139,13 +152,24 @@ public struct TrayMenu: Equatable, Sendable {
         var lines: [String] = []
         if let warning = state.settingsWarning { lines.append(warning) }
         if let problem = state.saveProblem { lines.append(problem) }
+        if let problem = state.pauseProblem { lines.append(problem) }
         if let problem = state.loginProblem { lines.append(problem) }
+        // Agreed order (StatusKind): Anki failure, inactive machine, pause,
+        // outside the schedule, demo mode.
         lines.append(state.anki.description)
         if state.anki == .connected, let n = state.dueCount {
             lines.append(n == 0 ? "No cards due" : n == 1 ? "1 card due" : "\(n) cards due")
         }
-        if let until = state.pausedUntil { lines.append("Paused until \(clock(until))") }
+        if let line = state.inactiveMachine { lines.append(line) }
+        // An hour pause is never called "until resumed", even if both are set.
+        if let until = state.pausedUntil {
+            lines.append("Paused until \(clock(until))")
+        } else if state.pausedUntilResumed {
+            lines.append("Paused until resumed")
+        }
         if let until = state.quietUntil { lines.append("Quiet hours until \(clock(until))") }
+        if let line = state.outsideSchedule { lines.append(line) }
+        if let line = state.demoMode { lines.append(line) }
         stateLines = lines
 
         let s = state.settings
@@ -154,13 +178,18 @@ public struct TrayMenu: Equatable, Sendable {
         let interval = minutes.map {
             Item(title: "\($0) min", kind: .toggle(.setInterval(minutes: $0), checked: $0 == s.intervalMinutes))
         }
+        let paused = state.pausedUntil != nil || state.pausedUntilResumed
+        let pauseItems: [Item] = paused
+            ? [Item(title: "Resume", kind: .action(.resume))]
+            : [
+                Item(title: "Pause for an hour", kind: .action(.pause)),
+                Item(title: "Pause until resumed", kind: .action(.pauseUntilResumed)),
+            ]
         items = lines.map { Item(title: $0, kind: .info) } + [
             .separator,
             Item(title: "Next word now", kind: .action(.nextWordNow)),
             Item(title: "Next word in 5 s", kind: .action(.nextWordSoon)),
-            state.pausedUntil == nil
-                ? Item(title: "Pause for an hour", kind: .action(.pause))
-                : Item(title: "Resume", kind: .action(.resume)),
+        ] + pauseItems + [
             Item(
                 title: "Quiet hours \(s.quietHoursStart)–\(s.quietHoursEnd)",
                 kind: .toggle(.toggleQuietHours, checked: s.quietHoursEnabled)),
@@ -210,5 +239,15 @@ public enum TraySettingsChange {
         } catch {
             return Result(settings: changed, saveProblem: "Not saved: the settings file cannot be written")
         }
+    }
+}
+
+/// Status kinds, in the order their lines come.
+public enum StatusKind: CaseIterable, Sendable {
+    case ankiFailure, inactiveMachine, pause, outsideSchedule, demoMode
+
+    public static func ordered(_ kinds: [StatusKind]) -> [StatusKind] {
+        let all = Array(allCases)
+        return kinds.sorted { all.firstIndex(of: $0)! < all.firstIndex(of: $1)! }
     }
 }
