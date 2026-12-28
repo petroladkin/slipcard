@@ -308,6 +308,34 @@ action of the tray the same way the tray does and exits.
 On a desktop without layer shell (GNOME, X11) the app warns and shows an
 ordinary window instead, which the window manager may tile or focus.
 
+## Linux (Fedora 45, Sway)
+
+The same crate, with everything from Fedora's repositories: the default
+`rustc` is new enough and gtk4-layer-shell is packaged.
+
+```sh
+sudo dnf install rust cargo gcc pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel
+cd linux
+cargo build
+cargo test
+target/debug/slipcard --check          # must say: layer shell supported by the compositor: true
+```
+
+The steps by hand are those of the Pop!_OS section. Waybar shows the tray
+icon in its `tray` module, which Fedora's Sway has on by default.
+
+What the popup does on Sway is also tested without a display or an Anki.
+The test starts a headless Sway with two screens, a full-screen terminal and
+a stub AnkiConnect, and checks that the popup is above the terminal on the
+focused screen, that typing keeps going into the terminal, and that Show,
+Good and the countdown work:
+
+```sh
+sudo dnf install sway foot grim wtype
+scripts/test-sway/test_popup.py                 # after cargo build
+scripts/test-sway/test_popup.py --shots DIR     # and keep screenshots
+```
+
 ## Daily use
 
 How to run Slipcard every day, outside a terminal.
@@ -370,11 +398,15 @@ Slipcard. With `CARGO=cargo-1.91` it uses that cargo instead of `cargo`.
 `$XDG_CONFIG_HOME/autostart/slipcard.desktop` (`~/.config/autostart/` by
 default) for the running binary; its presence is the state.
 `slipcard --tray-action start-at-login` switches it from the command line.
+COSMIC starts such entries itself. On Sway they need a helper: Fedora's Sway
+has it (the `sway-systemd` package, on by default); with another setup, add
+`exec slipcard` to the Sway config instead.
 
 ## Before a pull request
 
 - The platform's build and tests pass; if you touched `scripts/test-anki/`,
   `python3 -m unittest discover -s scripts/test-anki` passes too.
+- If you touched the Linux popup, `scripts/test-sway/test_popup.py` passes.
 - You checked the popup by hand on your desktop if you touched window code,
   and said in the pull request which OS, version and desktop you used.
 - Commits are signed off: `scripts/dco.sh origin/dev HEAD`.

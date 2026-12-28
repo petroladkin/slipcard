@@ -1,7 +1,7 @@
 # Slipcard
 
 Anki vocabulary cards in a timed popup from the tray: on top of full-screen
-apps, never tiled, never stealing focus. macOS and Pop!_OS.
+apps, never tiled, never stealing focus. macOS, Pop!_OS and Fedora Sway.
 
 ![The popup over a full-screen editor on macOS: typing goes on, Show, Good, and it closes](docs/images/popup.gif)
 
@@ -11,7 +11,8 @@ it closes itself after a countdown, and the card stays due. Anki keeps the
 cards and the schedule; Slipcard only shows them.
 
 **Status:** the MVP works on macOS 14+ and on Pop!_OS 24.04 (COSMIC) and is
-in daily use. Nothing is released yet: you build it from source.
+in daily use; it also runs on Fedora 45 with Sway. Nothing is released yet:
+you build it from source.
 
 ## Why
 
@@ -76,6 +77,13 @@ slipcard                             # or start it from the launcher
 With Ubuntu's versioned Rust packages (`rustc-1.91`, `cargo-1.91`), run the
 install as `RUSTC=rustc-1.91 CARGO=cargo-1.91 scripts/linux-install.sh`.
 
+**Fedora 45, Sway:** everything the build needs is in Fedora's repositories;
+after this, the same commands as on Pop!_OS:
+
+```sh
+sudo dnf install rust cargo gcc pkgconf-pkg-config gtk4-devel gtk4-layer-shell-devel
+```
+
 The first popup comes one interval (15 minutes) after start; **Next word
 now** in the tray shows one at once. Settings live in
 `~/Library/Application Support/Slipcard/settings.json` on macOS and
@@ -99,6 +107,7 @@ connects Claude to that server's MCP.
 |---|---|---|
 | macOS 14+ | Swift, `macos/` | non-activating `NSPanel` on all Spaces, over full-screen apps |
 | Pop!_OS 24.04 (COSMIC, Wayland) | GTK4 + Rust, `linux/` | layer-shell overlay surface |
+| Fedora 45 (Sway, Wayland) | the same app | layer-shell overlay surface |
 
 On a desktop without layer-shell (GNOME, Pop!_OS 22.04) the Linux app still
 runs, but the popup is an ordinary window that may be tiled or take focus.
