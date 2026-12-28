@@ -18,3 +18,4 @@ All notable changes are listed here. The format follows
 - Tray on both platforms (macOS menu bar item, Linux StatusNotifierItem): next word now, pause for an hour, quiet hours, interval (saved to the settings), open the settings file, quit; it shows the connection, the due cards, the pause, quiet hours and an invalid settings file, and the icon changes when Anki is not reachable.
 - An Anki server in Docker Compose (`server/`): a headless Anki with AnkiConnect and an MCP server on one collection, optional HTTPS through Caddy, restore and backup scripts; no API key or users, for a trusted network.
 - A Claude Desktop extension (`claude-desktop/`, built with `claude-desktop/build.sh`) that asks for the Anki server's MCP address at install and bridges Claude Desktop to it; plain Node, no dependencies.
+- Linux: Fedora 45 with Sway, built from Fedora's own packages; `scripts/test-sway/test_popup.py` tests the popup in a headless Sway.

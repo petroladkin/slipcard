@@ -31,7 +31,7 @@ cross-platform toolkits hide or do not expose:
   appears over a full-screen app on the current Space and does not activate
   Slipcard, so the frontmost app keeps keyboard focus. The app is an
   accessory (`LSUIElement`): a menu bar item, no Dock icon.
-- **Linux, COSMIC (Wayland).** The popup is a
+- **Linux, COSMIC and Sway (Wayland).** The popup is a
   [layer-shell](https://wayland.app/protocols/wlr-layer-shell-unstable-v1)
   surface on the overlay layer with keyboard interactivity `none`: the
   compositor does not tile it and never gives it the keyboard, even when it
