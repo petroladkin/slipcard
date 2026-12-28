@@ -421,11 +421,6 @@
           "next_fire": 2850
         },
         {
-          "at": 3700,
-          "do": "tick",
-          "expect": false
-        },
-        {
           "at": 2849,
           "do": "tick",
           "expect": false
@@ -434,6 +429,11 @@
           "at": 2850,
           "do": "tick",
           "expect": true
+        },
+        {
+          "at": 3700,
+          "do": "tick",
+          "expect": false
         }
       ]
     }

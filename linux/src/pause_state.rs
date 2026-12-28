@@ -4,6 +4,7 @@
 //! `until`, Unix seconds).
 
 use crate::scheduler::Pause;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 pub const FILE_NAME: &str = "pause-state.json";
@@ -20,36 +21,26 @@ pub fn save(pause: Option<Pause>, file: &Path) -> std::io::Result<()> {
             _ => Ok(()),
         };
     };
-    let text = match pause {
-        Pause::UntilResumed => "{\"kind\": \"until_resumed\"}\n".to_string(),
-        Pause::ForAnHour { until } => format!("{{\"kind\": \"for_an_hour\", \"until\": {until}}}\n"),
+    let json = match pause {
+        Pause::UntilResumed => json!({ "kind": "until_resumed" }),
+        Pause::ForAnHour { until } => json!({ "kind": "for_an_hour", "until": until }),
     };
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = file.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
+    std::fs::write(&tmp, format!("{json}\n"))?;
     std::fs::rename(&tmp, file)
 }
 
 /// A missing or unreadable file means no pause.
 pub fn load(file: &Path) -> Option<Pause> {
-    let text = std::fs::read_to_string(file).ok()?;
-    let kind = field(&text, "kind")?;
-    match kind.trim_matches('"') {
+    let json: Value = serde_json::from_str(&std::fs::read_to_string(file).ok()?).ok()?;
+    match json.get("kind")?.as_str()? {
         "until_resumed" => Some(Pause::UntilResumed),
-        "for_an_hour" => field(&text, "until")?.parse().ok().map(|until| Pause::ForAnHour { until }),
+        "for_an_hour" => json.get("until")?.as_i64().map(|until| Pause::ForAnHour { until }),
         _ => None,
     }
-}
-
-/// The raw value of a key in a flat JSON object (no nesting, no escapes).
-fn field(text: &str, key: &str) -> Option<String> {
-    let body = text.trim().strip_prefix('{')?.strip_suffix('}')?;
-    body.split(',').find_map(|pair| {
-        let (k, v) = pair.split_once(':')?;
-        (k.trim().trim_matches('"') == key).then(|| v.trim().to_string())
-    })
 }
 
 /// The file the app uses: beside the local settings file.

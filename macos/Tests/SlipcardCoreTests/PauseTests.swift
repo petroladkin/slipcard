@@ -332,7 +332,10 @@ import Testing
             #expect(order.allSatisfy { $0 != nil }, "\(lines)")
             let idx = order.compactMap { $0 }
             #expect(idx == idx.sorted() && Set(idx).count == 5, "\(lines)")
-            #expect(menu.items.filter { $0.kind == .info }.map(\.title) == lines)
+            // Outside the installed app the Start at login item is an info
+            // item too, but it is not a state line.
+            let infos = menu.items.filter { $0.kind == .info }.map(\.title)
+            #expect(infos.filter { $0 != "Start at login: only from the installed app" } == lines)
         }
     }
 

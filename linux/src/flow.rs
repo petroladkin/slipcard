@@ -91,10 +91,6 @@ impl PopupFlow {
         self.scheduler.pause(now)
     }
 
-    pub fn restore(&mut self, pause: Option<crate::scheduler::Pause>, now: i64) {
-        self.scheduler.restore(pause, now);
-    }
-
     pub fn resume(&mut self, now: i64) {
         self.scheduler.resume(now);
     }

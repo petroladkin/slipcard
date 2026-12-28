@@ -489,10 +489,7 @@ fn next_word_now(state: &Rc<App>) {
     perform(state, step);
 }
 
-/// One timer, at the scheduler's next fire time (a second late on purpose,
-/// so it never fires before it); none while a popup is up or a card is being
-/// fetched. After a suspend the monotonic timer fires late in wall time, and
-/// the scheduler's lateness rule turns that into one more interval.
+/// Keeps the pause for the next start, after every change of it.
 fn save_pause(state: &App) {
     let pause = state.flow.borrow().pause(now_secs());
     if let Err(e) = pause_state::save(pause, &state.pause_path) {
@@ -500,6 +497,10 @@ fn save_pause(state: &App) {
     }
 }
 
+/// One timer, at the scheduler's next fire time (a second late on purpose,
+/// so it never fires before it); none while a popup is up or a card is being
+/// fetched. After a suspend the monotonic timer fires late in wall time, and
+/// the scheduler's lateness rule turns that into one more interval.
 fn arm(state: &Rc<App>) {
     if let Some(id) = state.timer.borrow_mut().take() {
         id.remove();

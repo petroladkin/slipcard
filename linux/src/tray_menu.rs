@@ -755,7 +755,14 @@ mod pause_tests {
             assert!(order.iter().all(Option::is_some), "{:?}", m.state_lines);
             let order: Vec<usize> = order.iter().map(|o| o.unwrap()).collect();
             assert!(order.windows(2).all(|w| w[0] < w[1]), "{:?}", m.state_lines);
-            let infos: Vec<&String> = m.items.iter().filter(|i| i.kind == Kind::Info).map(|i| &i.title).collect();
+            // Outside the installed app the Start at login item is an info
+            // item too, but it is not a state line.
+            let infos: Vec<&String> = m
+                .items
+                .iter()
+                .filter(|i| i.kind == Kind::Info && i.title != "Start at login: only from the installed app")
+                .map(|i| &i.title)
+                .collect();
             let want: Vec<&String> = m.state_lines.iter().collect();
             assert_eq!(infos, want);
         }
