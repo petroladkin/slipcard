@@ -256,6 +256,7 @@ struct App {
     pause_timer: RefCell<Option<glib::SourceId>>,
     due_count: Cell<Option<usize>>,
     tray: RefCell<Option<ksni::blocking::Handle<tray::Tray>>>,
+    shown_menu: RefCell<Option<tray_menu::TrayMenu>>,
     /// The XDG autostart entry: its presence is "Start at login".
     autostart_path: std::path::PathBuf,
     login_problem: RefCell<Option<String>>,
@@ -325,6 +326,7 @@ fn run(show_after: Option<u32>) -> glib::ExitCode {
             pause_timer: RefCell::new(None),
             due_count: Cell::new(None),
             tray: RefCell::new(None),
+            shown_menu: RefCell::new(None),
             autostart_path: autostart::path(|name| std::env::var(name).ok()),
             login_problem: RefCell::new(None),
         });
@@ -412,10 +414,15 @@ fn toggle_start_at_login(path: &std::path::Path) -> Option<String> {
     }
 }
 
-/// The tray is rebuilt from the model whenever the state changes.
+/// The tray is rebuilt from the model whenever the state changes; the same
+/// menu again is not sent.
 fn update_tray(state: &Rc<App>) {
     let Some(handle) = state.tray.borrow().clone() else { return };
     let menu = tray_menu::TrayMenu::new(&tray_state(state), local_utc_offset);
+    if state.shown_menu.borrow().as_ref() == Some(&menu) {
+        return;
+    }
+    *state.shown_menu.borrow_mut() = Some(menu.clone());
     handle.update(move |t| t.menu = menu);
 }
 
@@ -485,7 +492,7 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
                 let schedule = if c.settings.schedule.enabled { "on" } else { "off" };
                 let saved = c.save_problem.clone().unwrap_or_else(|| "saved".into());
                 println!("tray: interval {} min, schedule {schedule}; {saved}", c.settings.interval_minutes);
-                if c.save_problem.is_none() {
+                if c.save_problem.is_none() && !settings::has_refused_schedule(&state.settings_path) {
                     remember_schedule(&state.settings_path, &c.settings);
                 }
                 *state.save_problem.borrow_mut() = c.save_problem;
@@ -571,9 +578,7 @@ fn arm(state: &Rc<App>) {
         for_timer.timer.borrow_mut().take();
         let step = for_timer.flow.borrow_mut().timer_fired(now_secs());
         perform(&for_timer, step);
-        if for_timer.flow.borrow().next_fire() != Some(fire) {
-            update_tray(&for_timer);
-        }
+        update_tray(&for_timer);
     });
     *state.timer.borrow_mut() = Some(id);
 }

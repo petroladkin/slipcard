@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use crate::anki::State;
+use crate::schedule::Schedule;
 use crate::settings::{self, SaveError, Settings, INTERVAL_RANGE};
 
 /// What the tray menu can do.
@@ -204,7 +205,9 @@ pub const INTERVAL_CHOICES: [u32; 5] = [5, 10, 15, 30, 60];
 /// its schedule has a mistake.
 pub fn settings_warning(load: &settings::Load) -> Option<String> {
     if let settings::File::Invalid(_) = load.file {
-        return Some("Settings file is invalid: using the defaults".into());
+        let kept = load.settings.schedule != Schedule::default();
+        let schedule = if kept { " and the last valid schedule" } else { "" };
+        return Some(format!("Settings file is invalid: using the defaults{schedule}"));
     }
     load.schedule_problem().map(|field| format!("Mistake in {field}: keeping the last valid schedule"))
 }
@@ -298,7 +301,6 @@ fn start_at_login_item(state: LoginItem) -> Item {
 mod tests {
     use super::*;
     use crate::anki::Error;
-    use crate::schedule::Schedule;
 
     /// 2026-11-10 10:00 UTC (12:00 at UTC+2).
     const TEN: i64 = 1_794_304_800;

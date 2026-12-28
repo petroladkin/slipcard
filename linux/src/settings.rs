@@ -161,12 +161,12 @@ pub fn parse(data: &[u8]) -> Load {
     parse_keeping(data, &Settings::default())
 }
 
-/// `parse` for a file read again: an invalid schedule keeps the one in
-/// `previous`.
+/// `parse` with the schedule to keep when the file or its schedule has a
+/// mistake.
 pub fn parse_keeping(data: &[u8], previous: &Settings) -> Load {
     let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(data) else {
         return Load {
-            settings: Settings::default(),
+            settings: Settings { schedule: previous.schedule, ..Settings::default() },
             file: File::Invalid("not a JSON object".into()),
             problems: vec![],
         };
@@ -545,6 +545,9 @@ mod tests {
         let l = load(&dir.settings());
         assert_eq!(l.settings.schedule, mine);
         assert_eq!(l.schedule_problem(), Some("schedule.days"));
+        // A comma too many must not bring popups in the night either.
+        fs::write(dir.settings(), b"{,}").unwrap();
+        assert_eq!(load(&dir.settings()).settings, Settings { schedule: mine, ..Settings::default() });
         // Only for a schedule with a mistake: without one the default applies.
         fs::write(dir.settings(), b"{}").unwrap();
         let l = load(&dir.settings());

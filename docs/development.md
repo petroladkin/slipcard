@@ -164,7 +164,8 @@ bring a new one.
 
 A value of the wrong type or out of range is ignored with a line in the
 log, and its default is used. A file that is not a JSON object is reported
-(log and the menu), the defaults are used, and Slipcard never
+(log and the menu), the defaults are used (on Linux with the last valid
+schedule), and Slipcard never
 writes over it, so a typo in a hand edit is not lost. When the app changes
 a setting it rewrites the file atomically and keeps every key it does not
 know. On Linux, `slipcard --check` prints the path and what was read.
