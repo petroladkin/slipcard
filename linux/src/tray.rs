@@ -130,7 +130,7 @@ mod tests {
                 "Next word in 5 s",
                 "Pause for an hour",
                 "Pause until resumed",
-                "[ ] Quiet hours 22:00–08:00",
+                "[ ] Weekly schedule",
                 "Interval >",
                 "-",
                 "Open settings file",

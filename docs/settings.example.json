@@ -6,5 +6,35 @@
   "intervalMinutes": 15,
   "quietHoursEnabled": false,
   "quietHoursEnd": "08:00",
-  "quietHoursStart": "22:00"
+  "quietHoursStart": "22:00",
+  "schedule": {
+    "enabled": false,
+    "days": {
+      "monday": {
+        "from": "08:00",
+        "to": "22:00"
+      },
+      "tuesday": {
+        "from": "08:00",
+        "to": "22:00"
+      },
+      "wednesday": {
+        "from": "08:00",
+        "to": "22:00"
+      },
+      "thursday": {
+        "from": "08:00",
+        "to": "22:00"
+      },
+      "friday": {
+        "from": "10:00",
+        "to": "01:00"
+      },
+      "saturday": {
+        "from": "10:00",
+        "to": "22:00"
+      },
+      "sunday": "off"
+    }
+  }
 }

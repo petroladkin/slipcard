@@ -6,14 +6,14 @@ pub enum Mode {
     Check,
     /// Print the card a popup would show now, or the connection state, and exit.
     NextCard,
-    /// Run a settings action of the tray (interval:N, quiet-hours), and exit.
+    /// Run a settings action of the tray (interval:N, schedule), and exit.
     TrayAction(String),
     /// Run: a popup every interval; with `show_after`, also one word that
     /// many seconds after the start.
     Run { show_after: Option<u32> },
 }
 
-pub const USAGE: &str = "usage: slipcard [--show-after SECONDS] | --check | --next-card | --tray-action interval:N|quiet-hours|start-at-login";
+pub const USAGE: &str = "usage: slipcard [--show-after SECONDS] | --check | --next-card | --tray-action interval:N|schedule|start-at-login";
 
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Mode, String> {
     let mut show_after = None;
@@ -25,7 +25,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Mode, String> {
         match arg.as_str() {
             "--check" => check = true,
             "--next-card" => next_card = true,
-            "--tray-action" => tray_action = Some(args.next().ok_or("--tray-action needs interval:N, quiet-hours or start-at-login")?),
+            "--tray-action" => tray_action = Some(args.next().ok_or("--tray-action needs interval:N, schedule or start-at-login")?),
             "--show-after" => {
                 let value = args.next().ok_or("--show-after needs a number of seconds")?;
                 show_after = Some(

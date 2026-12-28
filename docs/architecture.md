@@ -60,10 +60,12 @@ cross-platform toolkits hide or do not expose:
   - both pauses are kept in a state file beside the settings file, read at
     start and shown only in the tray, never in the settings and never shared
     with another machine;
-  - quiet hours (local time, the range may cross midnight, the end
-    excluded): a popup due inside the range comes at its end;
-  - "next word now" shows a popup at once, even during a pause or quiet
-    hours, but never a second one while a popup is on screen;
+  - the weekly schedule (local time; for each weekday a day off or one active
+    range, which may cross midnight, the end excluded): a popup due outside
+    the ranges comes when the next one starts. macOS still has its
+    predecessor, quiet hours: one range without popups, the same every day;
+  - "next word now" shows a popup at once, even during a pause or outside the
+    schedule, but never a second one while a popup is on screen;
   - after sleep or a long absence (the timer fires more than a minute late)
     no missed popup is shown: the next one comes one interval after wake.
 - **Popup.** Shows the front of a card; Show reveals the back (translation,
@@ -82,12 +84,13 @@ cross-platform toolkits hide or do not expose:
 - **Tray / menu bar.** Shows the connection state and how many cards are
   due (the icon dims when Anki is not reachable); "next word now" and "next
   word in 5 s", pause for an hour, pause until resumed (Resume replaces
-  both while paused), quiet hours, interval, open the settings
+  both while paused), the weekly schedule (quiet hours on macOS), interval, open the settings
   file, start at login, quit. State lines come in a fixed order: Anki
-  failure, inactive machine, pause, outside the schedule, demo mode.
+  failure, inactive machine, pause, the schedule (when the next popup comes),
+  demo mode.
 - **Settings.** One JSON file with the same keys on every platform (see
   [development.md](development.md#settings)): the AnkiConnect address and
-  key, the card search, the interval, the countdown and quiet hours. A
+  key, the card search, the interval, the countdown and the schedule. A
   missing or invalid value falls back to its default; a file that is not
   valid JSON is never overwritten. The tray writes back what it changes.
 

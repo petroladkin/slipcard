@@ -41,8 +41,12 @@ The pictures are from macOS, with a demo deck.
   not tiled, centred, never given the keyboard.
 - **The tray / menu bar.** Whether Anki is reachable and how many cards are
   due; **Next word now** (or in 5 s); **Pause for an hour** and **Pause until
-  resumed**; quiet hours (22:00–08:00 by default); the interval (5–60 min);
-  the settings file; start at login.
+  resumed**; the weekly schedule; the interval (5–60 min); the settings file;
+  start at login.
+- **A weekly schedule.** For each weekday a day off or the hours when popups
+  may come, set in the settings file; the tray switches it on and off and says
+  when the next popup comes. On macOS there are quiet hours instead for now:
+  one range without popups, the same every day (22:00–08:00 by default).
 - **Two pauses.** Pause for an hour shows no popup until the hour is over;
   Pause until resumed shows none until you choose Resume. Either way the
   first popup after the pause comes one interval later, and Next word now

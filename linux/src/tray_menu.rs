@@ -15,7 +15,7 @@ pub enum Action {
     Pause,
     PauseUntilResumed,
     Resume,
-    ToggleQuietHours,
+    ToggleSchedule,
     SetInterval(u32),
     OpenSettings,
     /// Starts Slipcard when the user logs in, or stops doing so.
@@ -25,10 +25,10 @@ pub enum Action {
 
 impl Action {
     /// The actions by a name for the command line (`--tray-action
-    /// interval:30`, `quiet-hours`, `start-at-login`).
+    /// interval:30`, `schedule`, `start-at-login`).
     pub fn from_command_line(text: &str) -> Option<Action> {
-        if text == "quiet-hours" {
-            return Some(Action::ToggleQuietHours);
+        if text == "schedule" {
+            return Some(Action::ToggleSchedule);
         }
         if text == "start-at-login" {
             return Some(Action::ToggleStartAtLogin);
@@ -41,7 +41,7 @@ impl Action {
     pub fn applied(self, settings: &Settings) -> Option<Settings> {
         let mut s = settings.clone();
         match self {
-            Action::ToggleQuietHours => s.quiet_hours_enabled = !s.quiet_hours_enabled,
+            Action::ToggleSchedule => s.schedule.enabled = !s.schedule.enabled,
             Action::SetInterval(m) if INTERVAL_RANGE.contains(&m) && m != s.interval_minutes => {
                 s.interval_minutes = m
             }
@@ -96,8 +96,6 @@ pub struct TrayState {
     pub paused_until: Option<i64>,
     /// Set while a pause until resumed runs.
     pub paused_until_resumed: bool,
-    /// Set while quiet hours run: when they end.
-    pub quiet_until: Option<i64>,
     /// The settings file cannot be used (its menu warning).
     pub settings_warning: Option<String>,
     /// The last change from the tray could not be written.
@@ -110,8 +108,8 @@ pub struct TrayState {
     pub login_problem: Option<String>,
     /// The line for "this machine is not the active one", when it holds.
     pub inactive_machine: Option<String>,
-    /// The line for "outside the schedule", when it holds.
-    pub outside_schedule: Option<String>,
+    /// When the next popup comes, while the schedule is on.
+    pub schedule_line: Option<String>,
     /// The line for demo mode, when it holds.
     pub demo_mode: Option<String>,
 }
@@ -123,7 +121,6 @@ impl Default for TrayState {
             due_count: None,
             paused_until: None,
             paused_until_resumed: false,
-            quiet_until: None,
             settings_warning: None,
             save_problem: None,
             pause_problem: None,
@@ -131,7 +128,7 @@ impl Default for TrayState {
             start_at_login: LoginItem::Unavailable,
             login_problem: None,
             inactive_machine: None,
-            outside_schedule: None,
+            schedule_line: None,
             demo_mode: None,
         }
     }
@@ -237,10 +234,7 @@ impl TrayMenu {
         } else if state.paused_until_resumed {
             lines.push("Paused until resumed".to_string());
         }
-        if let Some(t) = state.quiet_until {
-            lines.push(format!("Quiet hours until {}", clock(t)));
-        }
-        lines.extend(state.outside_schedule.clone());
+        lines.extend(state.schedule_line.clone());
         lines.extend(state.demo_mode.clone());
 
         let s = &state.settings;
@@ -266,10 +260,7 @@ impl TrayMenu {
             items.push(Item::new("Pause until resumed", Kind::Action(Action::PauseUntilResumed)));
         }
         items.extend([
-            Item::new(
-                format!("Quiet hours {}–{}", s.quiet_hours_start, s.quiet_hours_end),
-                Kind::Toggle(Action::ToggleQuietHours, s.quiet_hours_enabled),
-            ),
+            Item::new("Weekly schedule", Kind::Toggle(Action::ToggleSchedule, s.schedule.enabled)),
             Item::new("Interval", Kind::Submenu(interval)),
             Item::separator(),
             Item::new("Open settings file", Kind::Action(Action::OpenSettings)),
@@ -295,7 +286,7 @@ fn start_at_login_item(state: LoginItem) -> Item {
 mod tests {
     use super::*;
     use crate::anki::Error;
-    use crate::settings::ClockTime;
+    use crate::schedule::Schedule;
 
     /// 2026-11-10 10:00 UTC (12:00 at UTC+2).
     const TEN: i64 = 1_794_304_800;
@@ -328,7 +319,7 @@ mod tests {
             "Next word now",
             "Next word in 5 s",
             "Pause for an hour",
-            "Quiet hours 22:00–08:00",
+            "Weekly schedule",
             "Interval",
             "Open settings file",
             "Quit Slipcard",
@@ -419,19 +410,12 @@ mod tests {
     }
 
     #[test]
-    fn quiet_hours_switch_shows_its_state_and_range() {
-        assert_eq!(
-            item(&menu(&TrayState::default()), "Quiet hours 22:00–08:00").unwrap().kind,
-            Kind::Toggle(Action::ToggleQuietHours, false)
-        );
-        let s = Settings {
-            quiet_hours_enabled: true,
-            quiet_hours_start: ClockTime::new(23, 30).unwrap(),
-            quiet_hours_end: ClockTime::new(7, 0).unwrap(),
-            ..Settings::default()
-        };
-        let m = menu(&TrayState { settings: s, ..TrayState::default() });
-        assert_eq!(item(&m, "Quiet hours 23:30–07:00").unwrap().kind, Kind::Toggle(Action::ToggleQuietHours, true));
+    fn schedule_switch_shows_its_state() {
+        for enabled in [false, true] {
+            let settings = Settings { schedule: Schedule { enabled, ..Schedule::default() }, ..Settings::default() };
+            let m = menu(&TrayState { settings, ..TrayState::default() });
+            assert_eq!(item(&m, "Weekly schedule").unwrap().kind, Kind::Toggle(Action::ToggleSchedule, enabled));
+        }
     }
 
     // state
@@ -475,9 +459,9 @@ mod tests {
     }
 
     #[test]
-    fn quiet_hours_show_until_when_in_local_time() {
-        let m = menu(&TrayState { quiet_until: Some(TEN - 4 * 3600), ..connected(None) });
-        assert_eq!(m.state_lines, ["Connected to Anki", "Quiet hours until 08:00"]);
+    fn the_schedule_line_comes_after_the_connection() {
+        let m = menu(&TrayState { schedule_line: Some("Next popup at 08:00".into()), ..connected(None) });
+        assert_eq!(m.state_lines, ["Connected to Anki", "Next popup at 08:00"]);
     }
 
     #[test]
@@ -512,7 +496,7 @@ mod tests {
     #[test]
     fn tray_settings_actions_change_only_their_setting() {
         let s = Settings::default();
-        assert!(Action::ToggleQuietHours.applied(&s).unwrap().quiet_hours_enabled);
+        assert!(Action::ToggleSchedule.applied(&s).unwrap().schedule.enabled);
         assert_eq!(Action::SetInterval(30).applied(&s), Some(Settings { interval_minutes: 30, ..Settings::default() }));
         assert_eq!(Action::SetInterval(15).applied(&s), None); // already 15
         assert_eq!(Action::SetInterval(0).applied(&s), None);
@@ -524,7 +508,7 @@ mod tests {
     #[test]
     fn command_line_names_the_settings_actions() {
         assert_eq!(Action::from_command_line("interval:30"), Some(Action::SetInterval(30)));
-        assert_eq!(Action::from_command_line("quiet-hours"), Some(Action::ToggleQuietHours));
+        assert_eq!(Action::from_command_line("schedule"), Some(Action::ToggleSchedule));
         assert_eq!(Action::from_command_line("pause"), None);
         assert_eq!(Action::from_command_line("interval:soon"), None);
     }
@@ -541,14 +525,14 @@ mod tests {
         let file = temp_file("restart");
         std::fs::write(&file, br#"{"cardQuery": "deck:English is:due", "mine": [1]}"#).unwrap();
         let mut s = settings::load(&file).settings;
-        for a in [Action::SetInterval(30), Action::ToggleQuietHours] {
+        for a in [Action::SetInterval(30), Action::ToggleSchedule] {
             let change = perform(a, &s, &file).unwrap();
             assert_eq!(change.save_problem, None);
             s = change.settings;
         }
         let restarted = settings::load(&file);
         assert_eq!(restarted.settings.interval_minutes, 30);
-        assert!(restarted.settings.quiet_hours_enabled);
+        assert!(restarted.settings.schedule.enabled);
         assert_eq!(restarted.settings.card_query, "deck:English is:due");
         let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
         assert_eq!(raw["mine"], serde_json::json!([1]));
@@ -645,9 +629,8 @@ mod pause_tests {
                     State::Unknown
                 },
                 inactive_machine: (mask & 2 != 0).then(|| "Inactive machine marker".to_string()),
-                outside_schedule: (mask & 4 != 0).then(|| "Outside schedule marker".to_string()),
+                schedule_line: (mask & 4 != 0).then(|| "Outside schedule marker".to_string()),
                 demo_mode: (mask & 8 != 0).then(|| "Demo mode marker".to_string()),
-                quiet_until: (mask & 17 == 17).then_some(TEN),
                 ..TrayState::default()
             })
             .collect()
@@ -692,7 +675,7 @@ mod pause_tests {
                 assert_eq!(m.icon_dimmed, matches!(state.anki, State::Failed(_)), "{name} {base:?}");
                 let has = |s: &str| m.state_lines.iter().any(|l| l == s);
                 assert_eq!(has("Inactive machine marker"), state.inactive_machine.is_some(), "{name}");
-                assert_eq!(has("Outside schedule marker"), state.outside_schedule.is_some(), "{name}");
+                assert_eq!(has("Outside schedule marker"), state.schedule_line.is_some(), "{name}");
                 assert_eq!(has("Demo mode marker"), state.demo_mode.is_some(), "{name}");
                 assert_eq!(m.state_lines.iter().any(|l| l.starts_with("Paused until")), name != "free", "{name}");
             }
@@ -729,22 +712,22 @@ mod pause_tests {
     fn ac4_menu_lines_follow_the_order() {
         let state = until_resumed(TrayState {
             anki: State::Failed(Error::TimedOut),
-            quiet_until: Some(TEN),
+            schedule_line: Some("Next popup at 08:00".into()),
             ..TrayState::default()
         });
         let lines = menu(&state).state_lines;
         let anki = lines.iter().position(|l| l == "Anki did not answer in time");
         let pause = lines.iter().position(|l| l == "Paused until resumed");
-        let quiet = lines.iter().position(|l| l.starts_with("Quiet hours until"));
-        assert!(anki.is_some() && pause.is_some() && quiet.is_some(), "{lines:?}");
-        assert!(anki < pause && pause < quiet, "{lines:?}");
+        let schedule = lines.iter().position(|l| l == "Next popup at 08:00");
+        assert!(anki.is_some() && pause.is_some() && schedule.is_some(), "{lines:?}");
+        assert!(anki < pause && pause < schedule, "{lines:?}");
     }
 
     fn all_states(pause: TrayState) -> TrayState {
         TrayState {
             anki: State::Failed(Error::TimedOut),
             inactive_machine: Some("Inactive machine marker".into()),
-            outside_schedule: Some("Outside schedule marker".into()),
+            schedule_line: Some("Outside schedule marker".into()),
             demo_mode: Some("Demo mode marker".into()),
             ..pause
         }

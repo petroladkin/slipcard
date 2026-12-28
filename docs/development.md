@@ -105,7 +105,8 @@ Both apps read one JSON file at start:
   `~/.config/slipcard/settings.json` when `XDG_CONFIG_HOME` is not set
 - `SLIPCARD_SETTINGS=<path>` overrides both, handy for development.
 
-Every key is optional; the file can be missing. All keys at their defaults:
+Every key is optional; the file can be missing. All keys, at their defaults
+except for the days of the `schedule`:
 [`settings.example.json`](settings.example.json), which both test suites
 read, so the platforms cannot drift apart.
 
@@ -116,9 +117,42 @@ read, so the platforms cannot drift apart.
 | `cardQuery` | `"is:due -is:suspended"` | an Anki search, e.g. `deck:"English" is:due -is:suspended` |
 | `intervalMinutes` | `15` | a whole number, 1 to 1440 |
 | `countdownSeconds` | `30` | a whole number, 5 to 600 |
-| `quietHoursEnabled` | `false` | `true` or `false` |
-| `quietHoursStart` | `"22:00"` | `"HH:MM"`, 24-hour clock |
-| `quietHoursEnd` | `"08:00"` | `"HH:MM"`; a range may cross midnight |
+| `schedule` | off, every day 08:00–22:00 | Linux: the weekly schedule, below |
+| `quietHoursEnabled` | `false` | macOS, until it has the schedule: `true` or `false` |
+| `quietHoursStart` | `"22:00"` | the same: `"HH:MM"`, 24-hour clock |
+| `quietHoursEnd` | `"08:00"` | the same: `"HH:MM"`; a range may cross midnight |
+
+The `schedule` says when popups may come. While `enabled` is `true`, they come
+only inside the active range of the day, in local time; `days` has all seven
+weekdays, each either one range or `"off"`, a day off:
+
+```json
+"schedule": {
+  "enabled": true,
+  "days": {
+    "monday": {"from": "08:00", "to": "22:00"},
+    "friday": {"from": "10:00", "to": "01:00"},
+    "sunday": "off"
+  }
+}
+```
+
+(The other four days are left out here; the file needs them.) The start of a
+range is inside it, the end is not. A range that ends before it starts crosses
+midnight and belongs to the day it starts: Friday's above ends on Saturday at
+01:00. A day off cuts such a range at 00:00. A popup due outside the ranges
+comes when the next one starts, one popup and not one for each interval missed.
+A schedule with a mistake (a time that does not exist, an unknown or missing
+weekday, a range whose start and end are the same) is refused as a whole: the
+log names the field, the last valid schedule stays in effect, and the file
+keeps what you wrote until you switch the schedule in the tray.
+
+On Linux a file that still has `quietHoursEnabled`, `quietHoursStart` and
+`quietHoursEnd` and no `schedule` is read as one with the same effect, and the
+schedule is written into the file at start: every day is active outside the
+quiet hours, the complement of their range. Quiet hours with an equal start and
+end meant "never quiet", so they become a schedule that is off. The old keys
+stay in the file, unused: once it is there, the schedule wins.
 
 `is:due` finds cards in learning and review cards that are due; new cards
 are left out. To learn new cards from the popup too, use
@@ -295,19 +329,21 @@ profile's `ankiConnectUrl`, `ankiConnectKey` and
    the terminal says `tray: not available …` if the desktop has no
    StatusNotifierItem host). A click opens the menu: the state first
    ("Connected to Anki", "10 cards due" after a reset), then Next word now,
-   Next word in 5 s, Pause for an hour, Pause until resumed, Quiet hours 22:00–08:00, Interval
+   Next word in 5 s, Pause for an hour, Pause until resumed, Weekly schedule, Interval
    (5, 10, 15, 30, 60 min, the current one checked), Open settings file,
    Quit Slipcard; hovering the icon shows the state as a tooltip.
-10. Pause, Resume, Quiet hours and Interval as on macOS (steps 10–12 there):
-    the state lines follow, the terminal prints `tray: …`, the interval and
-    the quiet-hours switch land in the settings file and survive a restart.
+10. Pause, Resume and Interval as on macOS (steps 10 and 12 there). Weekly
+    schedule on: the item is checked and the menu says when the next popup
+    comes ("Next popup at 10:15", or "Next popup on Monday at 08:00"); off
+    again. The state lines follow, the terminal prints `tray: …`, the interval
+    and the schedule switch land in the settings file and survive a restart.
 11. Open settings file opens it in the default text editor.
 12. Stop Anki (or a dead port): the icon becomes the "offline" icon and the
     menu says "Anki is not running or not reachable"; back when Anki is.
 13. A broken settings file: "Settings file is invalid: using the defaults"
     first in the menu; a change says "Not saved: …" and leaves the file.
 
-`slipcard --tray-action interval:30` (or `quiet-hours`, `start-at-login`) runs a settings
+`slipcard --tray-action interval:30` (or `schedule`, `start-at-login`) runs a settings
 action of the tray the same way the tray does and exits.
 
 On a desktop without layer shell (GNOME, X11) the app warns and shows an

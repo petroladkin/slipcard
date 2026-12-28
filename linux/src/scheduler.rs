@@ -1,6 +1,6 @@
 //! Decides when a popup comes. Plain logic: it never reads the clock, the
 //! caller passes the time (Unix seconds) to every call, and a function gives
-//! the UTC offset at an instant so quiet hours work in local time. The app
+//! the UTC offset at an instant so the schedule works in local time. The app
 //! arms one timer at `next_fire` and calls `tick` when it fires.
 //!
 //! Rules (the same as the macOS app's):
@@ -8,15 +8,16 @@
 //! - the next interval starts when the popup closes, so popups never stack;
 //! - pause for an hour: no popup until the hour is over, then the first one
 //!   one interval after the pause ends; `resume` ends the pause at once;
-//! - quiet hours: no popup inside the range (it may cross midnight); a popup
-//!   due inside it moves to the end of the range;
-//! - next word now shows a popup at once, also during a pause or quiet
-//!   hours, and the interval restarts when that popup closes;
+//! - the weekly schedule: no popup outside its active ranges; a popup due
+//!   there comes when the next range starts;
+//! - next word now shows a popup at once, also during a pause or outside the
+//!   schedule, and the interval restarts when that popup closes;
 //! - after sleep or a long absence at most one popup comes, one interval
 //!   after wake: a tick more than `LATENESS` after the due time restarts the
 //!   wait instead of showing the missed popup.
 
-use crate::settings::{ClockTime, Settings};
+use crate::schedule::Schedule;
+use crate::settings::Settings;
 
 /// How late a tick may be (seconds) and still show the popup it was armed for.
 pub const LATENESS: i64 = 60;
@@ -41,16 +42,12 @@ pub struct Scheduler {
     paused_until: Option<i64>,
     paused_until_resumed: bool,
     interval: i64,
-    quiet_hours: Option<(ClockTime, ClockTime)>,
+    schedule: Schedule,
     utc_offset: UtcOffset,
 }
 
 fn interval_of(s: &Settings) -> i64 {
     i64::from(s.interval_minutes) * 60
-}
-
-fn quiet_of(s: &Settings) -> Option<(ClockTime, ClockTime)> {
-    s.quiet_hours_enabled.then_some((s.quiet_hours_start, s.quiet_hours_end))
 }
 
 impl Scheduler {
@@ -62,7 +59,7 @@ impl Scheduler {
             paused_until: None,
             paused_until_resumed: false,
             interval,
-            quiet_hours: quiet_of(settings),
+            schedule: settings.schedule,
             utc_offset,
         }
     }
@@ -75,11 +72,11 @@ impl Scheduler {
         self.interval
     }
 
-    /// New interval or quiet hours (from the tray or the settings file);
+    /// New interval or schedule (from the tray or the settings file);
     /// the wait restarts from `now`.
     pub fn apply(&mut self, settings: &Settings, now: i64) {
         self.interval = interval_of(settings);
-        self.quiet_hours = quiet_of(settings);
+        self.schedule = settings.schedule;
         self.restart_wait(now);
     }
 
@@ -106,7 +103,7 @@ impl Scheduler {
                 return Some(p);
             }
         }
-        Some(if self.is_quiet(due) { self.quiet_end_after(due) } else { due })
+        self.schedule.next_active(due, &self.utc_offset)
     }
 
     /// Called when the timer fires (or at any time). True: show a popup now.
@@ -121,6 +118,8 @@ impl Scheduler {
             }
             self.paused_until = None;
         }
+        // Due while the schedule holds popups back: it comes when it stops.
+        let Some(due) = self.schedule.next_active(due, &self.utc_offset) else { return false };
         if now < due {
             return false;
         }
@@ -129,8 +128,8 @@ impl Scheduler {
             self.phase = Phase::Waiting { due: now + self.interval };
             return false;
         }
-        if self.is_quiet(now) {
-            self.phase = Phase::Waiting { due: self.quiet_end_after(now) };
+        if self.is_outside_schedule(now) {
+            self.phase = Phase::Waiting { due: now };
             return false;
         }
         self.phase = Phase::Showing;
@@ -216,30 +215,17 @@ impl Scheduler {
         self.restart_wait(now);
     }
 
-    /// Whether `at` falls inside quiet hours (start included, end not; a
-    /// range with start equal to end is empty).
-    pub fn is_quiet(&self, at: i64) -> bool {
-        let Some((start, end)) = self.quiet_hours else { return false };
-        let s = i64::from(start.hour) * 60 + i64::from(start.minute);
-        let e = i64::from(end.hour) * 60 + i64::from(end.minute);
-        let m = (at + (self.utc_offset)(at)).rem_euclid(86400) / 60;
-        if s == e {
-            return false;
-        }
-        if s < e { m >= s && m < e } else { m >= s || m < e }
+    /// Whether the schedule holds popups back at `at`.
+    pub fn is_outside_schedule(&self, at: i64) -> bool {
+        !self.schedule.is_active(at, &self.utc_offset)
     }
 
-    /// The first instant after `at` at which quiet hours end.
-    pub fn quiet_end_after(&self, at: i64) -> i64 {
-        let Some((_, end)) = self.quiet_hours else { return at };
-        let local = at + (self.utc_offset)(at);
-        let mut end_local = local - local.rem_euclid(86400) + (i64::from(end.hour) * 60 + i64::from(end.minute)) * 60;
-        if end_local <= local {
-            end_local += 86400;
-        }
-        // The offset at the end itself, in case a DST change lies between.
-        let guess = end_local - (self.utc_offset)(at);
-        end_local - (self.utc_offset)(guess)
+    pub fn schedule(&self) -> &Schedule {
+        &self.schedule
+    }
+
+    pub fn utc_offset(&self, at: i64) -> i64 {
+        (self.utc_offset)(at)
     }
 }
 
@@ -249,6 +235,7 @@ mod tests {
     //! a fixed day plus minutes, and a fixed UTC offset (0 unless a test
     //! says otherwise). The names mirror the macOS tests.
     use super::*;
+    use crate::settings::ClockTime;
 
     const MIDNIGHT: i64 = 1_794_268_800; // 00:00 UTC
 
@@ -264,9 +251,8 @@ mod tests {
     fn settings(interval: u32, quiet: Option<(&str, &str)>) -> Settings {
         let mut s = Settings { interval_minutes: interval, ..Settings::default() };
         if let Some((start, end)) = quiet {
-            s.quiet_hours_enabled = true;
-            s.quiet_hours_start = ClockTime::parse(start).unwrap();
-            s.quiet_hours_end = ClockTime::parse(end).unwrap();
+            s.schedule =
+                Schedule::from_quiet_hours(true, ClockTime::parse(start).unwrap(), ClockTime::parse(end).unwrap());
         }
         s
     }
@@ -365,27 +351,27 @@ mod tests {
         assert!(s.tick(at("11:31")));
     }
 
-    // AC-3 quiet hours
+    // AC-3 quiet hours, now the schedule that is active outside them
 
     #[test]
     fn no_popup_inside_quiet_hours() {
         let mut s = scheduler(&settings(15, Some(("12:00", "13:00"))), "11:50", 0);
-        assert!(s.is_quiet(at("12:00")));
-        assert!(s.is_quiet(at("12:59")));
-        assert!(!s.is_quiet(at("13:00")));
+        assert!(s.is_outside_schedule(at("12:00")));
+        assert!(s.is_outside_schedule(at("12:59")));
+        assert!(!s.is_outside_schedule(at("13:00")));
         assert!(!s.tick(at("12:05")));
     }
 
     #[test]
     fn range_across_midnight_is_quiet_on_both_sides() {
         let s = scheduler(&settings(15, Some(("22:00", "08:00"))), "21:00", 0);
-        assert!(s.is_quiet(at("22:00")));
-        assert!(s.is_quiet(at("23:30")));
-        assert!(s.is_quiet(at_day("03:00", 1)));
-        assert!(s.is_quiet(at_day("07:59", 1)));
-        assert!(!s.is_quiet(at_day("08:00", 1)));
-        assert!(!s.is_quiet(at("12:00")));
-        assert!(!s.is_quiet(at("21:59")));
+        assert!(s.is_outside_schedule(at("22:00")));
+        assert!(s.is_outside_schedule(at("23:30")));
+        assert!(s.is_outside_schedule(at_day("03:00", 1)));
+        assert!(s.is_outside_schedule(at_day("07:59", 1)));
+        assert!(!s.is_outside_schedule(at_day("08:00", 1)));
+        assert!(!s.is_outside_schedule(at("12:00")));
+        assert!(!s.is_outside_schedule(at("21:59")));
     }
 
     #[test]
@@ -407,15 +393,15 @@ mod tests {
     #[test]
     fn quiet_hours_off_means_never_quiet() {
         let mut s = plain("21:50");
-        assert!(!s.is_quiet(at("23:00")));
+        assert!(!s.is_outside_schedule(at("23:00")));
         assert!(s.tick(at("22:05")));
     }
 
     #[test]
     fn equal_start_and_end_is_never_quiet() {
         let s = scheduler(&settings(15, Some(("08:00", "08:00"))), "07:00", 0);
-        assert!(!s.is_quiet(at("08:00")));
-        assert!(!s.is_quiet(at("20:00")));
+        assert!(!s.is_outside_schedule(at("08:00")));
+        assert!(!s.is_outside_schedule(at("20:00")));
     }
 
     #[test]
@@ -423,8 +409,8 @@ mod tests {
         // UTC+2: 20:30 UTC is 22:30 local, inside 22:00-08:00; the range
         // ends at 08:00 local = 06:00 UTC.
         let s = scheduler(&settings(15, Some(("22:00", "08:00"))), "20:15", 7200);
-        assert!(s.is_quiet(at("20:30")));
-        assert!(!s.is_quiet(at("19:30")));
+        assert!(s.is_outside_schedule(at("20:30")));
+        assert!(!s.is_outside_schedule(at("19:30")));
         assert_eq!(s.next_fire(), Some(at_day("06:00", 1)));
     }
 

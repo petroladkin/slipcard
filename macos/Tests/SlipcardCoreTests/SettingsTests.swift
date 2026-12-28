@@ -41,7 +41,8 @@ import SlipcardCore
             .deletingLastPathComponent().appendingPathComponent("docs/settings.example.json")
         let load = SettingsStore.load(from: example)
         #expect(load == SettingsLoad(settings: .defaults, file: .valid, problems: []))
-        let keys = Set(try object(at: example).keys)
+        // `schedule` replaces the quiet hours; this app does not read it yet.
+        let keys = Set(try object(at: example).keys).subtracting(["schedule"])
         #expect(keys == Set(Settings.Key.allCases.map(\.rawValue)))
     }
 

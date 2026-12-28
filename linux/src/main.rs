@@ -20,6 +20,7 @@ mod autostart;
 mod card_text;
 mod countdown;
 mod flow;
+mod schedule;
 #[allow(dead_code)]
 mod pause_state;
 #[allow(dead_code)]
@@ -170,7 +171,7 @@ fn tray_action(name: &str) -> glib::ExitCode {
     let (path, load) = load_settings();
     println!("settings: {} ({})", path.display(), describe(&load.file));
     let Some(action) = tray_menu::Action::from_command_line(name) else {
-        println!("tray: not a settings action: {name} (interval:N, quiet-hours or start-at-login)");
+        println!("tray: not a settings action: {name} (interval:N, schedule or start-at-login)");
         return glib::ExitCode::FAILURE;
     };
     if action == tray_menu::Action::ToggleStartAtLogin {
@@ -184,8 +185,8 @@ fn tray_action(name: &str) -> glib::ExitCode {
         println!("tray: {name} changes nothing");
         return glib::ExitCode::FAILURE;
     };
-    let quiet = if change.settings.quiet_hours_enabled { "on" } else { "off" };
-    println!("tray: interval {} min, quiet hours {quiet}", change.settings.interval_minutes);
+    let schedule = if change.settings.schedule.enabled { "on" } else { "off" };
+    println!("tray: interval {} min, schedule {schedule}", change.settings.interval_minutes);
     match change.save_problem {
         None => {
             println!("tray: saved");
@@ -232,7 +233,7 @@ fn now_ms() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// The local UTC offset at a Unix time, in seconds (quiet hours are local).
+/// The local UTC offset at a Unix time, in seconds (the schedule is local).
 fn local_utc_offset(t: i64) -> i64 {
     glib::DateTime::from_unix_local(t).map(|d| d.utc_offset().as_seconds()).unwrap_or(0)
 }
@@ -260,9 +261,22 @@ struct App {
     login_problem: RefCell<Option<String>>,
 }
 
+/// Writes the schedule into a file that still has quiet hours. A file with a
+/// value that was ignored is left for the person to mend.
+fn migrate_settings(path: &std::path::Path, load: &settings::Load) {
+    if !load.problems.is_empty() || !settings::has_only_quiet_hours(path) {
+        return;
+    }
+    match settings::save(&load.settings, path) {
+        Ok(()) => println!("settings: the quiet hours are now a weekly schedule"),
+        Err(e) => eprintln!("settings: {e}"),
+    }
+}
+
 fn run(show_after: Option<u32>) -> glib::ExitCode {
     let (path, load) = load_settings();
     log_settings(&path, &load);
+    migrate_settings(&path, &load);
     let warning = tray_menu::settings_warning(&load.file);
     let settings = load.settings;
     let app = gtk::Application::builder().application_id(APP_ID).build();
@@ -457,13 +471,13 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
             save_pause(state);
             arm(state);
         }
-        Action::ToggleQuietHours | Action::SetInterval(_) => {
+        Action::ToggleSchedule | Action::SetInterval(_) => {
             let change = tray_menu::perform(action, &state.settings.borrow(), &state.settings_path);
             if let Some(c) = change {
                 state.flow.borrow_mut().apply(&c.settings, now_secs());
-                let quiet = if c.settings.quiet_hours_enabled { "on" } else { "off" };
+                let schedule = if c.settings.schedule.enabled { "on" } else { "off" };
                 let saved = c.save_problem.clone().unwrap_or_else(|| "saved".into());
-                println!("tray: interval {} min, quiet hours {quiet}; {saved}", c.settings.interval_minutes);
+                println!("tray: interval {} min, schedule {schedule}; {saved}", c.settings.interval_minutes);
                 *state.save_problem.borrow_mut() = c.save_problem;
                 *state.settings.borrow_mut() = c.settings;
                 arm(state);
@@ -545,6 +559,8 @@ fn arm(state: &Rc<App>) {
         for_timer.timer.borrow_mut().take();
         let step = for_timer.flow.borrow_mut().timer_fired(now_secs());
         perform(&for_timer, step);
+        // The next popup may have moved.
+        update_tray(&for_timer);
     });
     *state.timer.borrow_mut() = Some(id);
 }

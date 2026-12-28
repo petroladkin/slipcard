@@ -3,6 +3,7 @@
 //! GTK layer performs each step (arm the timer, fetch on a worker thread,
 //! show the window) and reports back. Same rules as PopupFlow.swift.
 
+use crate::schedule::{self, WEEKDAYS};
 use crate::anki::{self, Card, Ease, State};
 use crate::card_text::plain;
 use crate::countdown::Countdown;
@@ -103,7 +104,7 @@ impl PopupFlow {
         self.scheduler.resume(now);
     }
 
-    /// New interval or quiet hours from the tray; the wait restarts.
+    /// New interval or schedule from the tray; the wait restarts.
     pub fn apply(&mut self, settings: &Settings, now: i64) {
         self.scheduler.apply(settings, now);
     }
@@ -111,6 +112,27 @@ impl PopupFlow {
     /// A check outside a popup fetch (the tray's due count) learnt the state.
     pub fn connection_checked(&mut self, error: Option<anki::Error>) {
         self.anki = error.map_or(State::Connected, State::Failed);
+    }
+
+    /// When the next popup comes, while the schedule is on; None also while
+    /// a popup is up or a pause has no end.
+    fn schedule_line(&self, now: i64) -> Option<String> {
+        let s = &self.scheduler;
+        if !s.schedule().enabled {
+            return None;
+        }
+        if s.schedule().is_never_active() {
+            return Some("No next popup: every day is off".into());
+        }
+        let local = |t: i64| t + s.utc_offset(t);
+        let next = local(s.next_fire()?);
+        let (day, minute) = (next.div_euclid(86400), next.rem_euclid(86400) / 60);
+        let clock = format!("{:02}:{:02}", minute / 60, minute % 60);
+        if day == local(now).div_euclid(86400) {
+            return Some(format!("Next popup at {clock}"));
+        }
+        let name = WEEKDAYS[schedule::weekday(day)];
+        Some(format!("Next popup on {}{} at {clock}", name[..1].to_uppercase(), &name[1..]))
     }
 
     /// What the tray shows at `now`.
@@ -127,7 +149,7 @@ impl PopupFlow {
             due_count,
             paused_until: self.scheduler.paused_until(now),
             paused_until_resumed: self.scheduler.is_paused_until_resumed(),
-            quiet_until: self.scheduler.is_quiet(now).then(|| self.scheduler.quiet_end_after(now)),
+            schedule_line: self.schedule_line(now),
             settings_warning,
             save_problem,
             settings: settings.clone(),
@@ -271,6 +293,7 @@ impl PopupModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schedule::Schedule;
     use crate::settings::Settings;
 
     const START: i64 = 1_800_000_000;
@@ -310,13 +333,21 @@ mod tests {
     }
 
     #[test]
-    fn tray_state_shows_quiet_hours_only_inside_them() {
-        let s = Settings { quiet_hours_enabled: true, ..Settings::default() }; // 22:00-08:00 local, UTC+2
-        let f = PopupFlow::new(Scheduler::new(&s, TEN, Box::new(|_| 7200)));
-        let night = 1_794_272_400; // 01:00 UTC = 03:00 local
-        let state = f.tray_state(night, None, &s, None, None);
-        assert_eq!(tray_menu(&state).state_lines.last().unwrap(), "Quiet hours until 08:00");
-        assert_eq!(f.tray_state(TEN, None, &s, None, None).quiet_until, None);
+    fn tray_state_says_when_the_next_popup_comes_while_the_schedule_is_on() {
+        let on = Settings { schedule: Schedule { enabled: true, ..Schedule::default() }, ..Settings::default() };
+        let line = |s: &Settings, now: i64, pause: fn(&mut PopupFlow, i64)| {
+            let mut f = PopupFlow::new(Scheduler::new(s, now, Box::new(|_| 7200)));
+            pause(&mut f, now);
+            f.tray_state(now, None, s, None, None).schedule_line
+        };
+        // TEN is Tuesday 12:00 local; active 08:00-22:00.
+        let none = |_: &mut PopupFlow, _: i64| {};
+        assert_eq!(line(&on, TEN, none).unwrap(), "Next popup at 12:15");
+        assert_eq!(line(&on, TEN + 11 * 3600, none).unwrap(), "Next popup on Wednesday at 08:00");
+        assert_eq!(line(&on, TEN + 15 * 3600, none).unwrap(), "Next popup at 08:00");
+        assert_eq!(line(&on, TEN, PopupFlow::pause_for_an_hour).unwrap(), "Next popup at 13:15");
+        assert_eq!(line(&on, TEN, PopupFlow::pause_until_resumed), None);
+        assert_eq!(line(&Settings::default(), TEN + 15 * 3600, none), None);
     }
 
     #[test]

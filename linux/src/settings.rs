@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::schedule::Schedule;
+
 /// A time of day, "HH:MM" in the settings file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClockTime {
@@ -46,25 +48,25 @@ pub struct Settings {
     pub card_query: String,
     pub interval_minutes: u32,
     pub countdown_seconds: u32,
-    pub quiet_hours_enabled: bool,
-    pub quiet_hours_start: ClockTime,
-    pub quiet_hours_end: ClockTime,
+    pub schedule: Schedule,
 }
 
 pub const INTERVAL_RANGE: std::ops::RangeInclusive<u32> = 1..=1440;
 pub const COUNTDOWN_RANGE: std::ops::RangeInclusive<u32> = 5..=600;
 
 /// The keys as they appear in the file.
-pub const KEYS: [&str; 8] = [
+pub const KEYS: [&str; 6] = [
     "ankiConnectUrl",
     "ankiConnectKey",
     "cardQuery",
     "intervalMinutes",
     "countdownSeconds",
-    "quietHoursEnabled",
-    "quietHoursStart",
-    "quietHoursEnd",
+    "schedule",
 ];
+
+/// What the schedule replaced; read only while the file has no `schedule`,
+/// and never written.
+const QUIET_KEYS: [&str; 3] = ["quietHoursEnabled", "quietHoursStart", "quietHoursEnd"];
 
 impl Default for Settings {
     fn default() -> Self {
@@ -74,9 +76,7 @@ impl Default for Settings {
             card_query: "is:due -is:suspended".into(),
             interval_minutes: 15,
             countdown_seconds: 30,
-            quiet_hours_enabled: false,
-            quiet_hours_start: ClockTime { hour: 22, minute: 0 },
-            quiet_hours_end: ClockTime { hour: 8, minute: 0 },
+            schedule: Schedule::default(),
         }
     }
 }
@@ -144,6 +144,12 @@ pub fn load(path: &Path) -> Load {
 }
 
 pub fn parse(data: &[u8]) -> Load {
+    parse_keeping(data, &Settings::default())
+}
+
+/// `parse` for a file read again: an invalid schedule keeps the one in
+/// `previous`.
+pub fn parse_keeping(data: &[u8], previous: &Settings) -> Load {
     let Ok(Value::Object(obj)) = serde_json::from_slice::<Value>(data) else {
         return Load {
             settings: Settings::default(),
@@ -183,41 +189,77 @@ pub fn parse(data: &[u8]) -> Load {
                 Some(n) => s.countdown_seconds = n,
                 None => ignore(key, "a whole number from 5 to 600", &s.countdown_seconds),
             },
-            "quietHoursEnabled" => match v.as_bool() {
-                Some(b) => s.quiet_hours_enabled = b,
-                None => ignore(key, "true or false", &s.quiet_hours_enabled),
-            },
-            "quietHoursStart" => match v.as_str().and_then(ClockTime::parse) {
-                Some(t) => s.quiet_hours_start = t,
-                None => ignore(key, "a time \"HH:MM\"", &s.quiet_hours_start),
-            },
-            "quietHoursEnd" => match v.as_str().and_then(ClockTime::parse) {
-                Some(t) => s.quiet_hours_end = t,
-                None => ignore(key, "a time \"HH:MM\"", &s.quiet_hours_end),
-            },
+            "schedule" => {} // below
             _ => unreachable!("every key in KEYS has a branch"),
         }
+    }
+    if let Some(v) = obj.get("schedule") {
+        match Schedule::from_json(v) {
+            Ok(schedule) => s.schedule = schedule,
+            Err(why) => {
+                s.schedule = previous.schedule;
+                problems.extend(why.into_iter().map(|w| format!("{w}; keeping the last valid schedule")));
+            }
+        }
+    } else if has_quiet_hours(&obj) {
+        s.schedule = schedule_from_quiet_hours(&obj, &mut ignore);
     }
     Load { settings: s, file: File::Valid, problems }
 }
 
-fn file_values(s: &Settings) -> [(&'static str, Value); 8] {
+fn has_quiet_hours(obj: &Map<String, Value>) -> bool {
+    QUIET_KEYS.iter().any(|k| obj.contains_key(*k))
+}
+
+/// Whether the file has quiet hours and no schedule yet.
+pub fn has_only_quiet_hours(path: &Path) -> bool {
+    let Some(Value::Object(obj)) = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()) else {
+        return false;
+    };
+    has_quiet_hours(&obj) && !obj.contains_key("schedule")
+}
+
+/// Quiet hours as they were read: off, 22:00 to 08:00, unless the file says
+/// otherwise.
+fn schedule_from_quiet_hours(
+    obj: &Map<String, Value>,
+    ignore: &mut impl FnMut(&str, &str, &dyn fmt::Display),
+) -> Schedule {
+    let [enabled_key, start_key, end_key] = QUIET_KEYS;
+    let enabled = obj.get(enabled_key).is_some_and(|v| {
+        v.as_bool().unwrap_or_else(|| {
+            ignore(enabled_key, "true or false", &false);
+            false
+        })
+    });
+    let mut time = |key: &str, default: ClockTime| match obj.get(key) {
+        None => default,
+        Some(v) => v.as_str().and_then(ClockTime::parse).unwrap_or_else(|| {
+            ignore(key, "a time \"HH:MM\"", &default);
+            default
+        }),
+    };
+    let start = time(start_key, ClockTime { hour: 22, minute: 0 });
+    let end = time(end_key, ClockTime { hour: 8, minute: 0 });
+    Schedule::from_quiet_hours(enabled, start, end)
+}
+
+fn file_values(s: &Settings) -> [(&'static str, Value); 6] {
     [
         ("ankiConnectUrl", Value::from(s.anki_connect_url.clone())),
         ("ankiConnectKey", s.anki_connect_key.clone().map_or(Value::Null, Value::from)),
         ("cardQuery", Value::from(s.card_query.clone())),
         ("intervalMinutes", Value::from(s.interval_minutes)),
         ("countdownSeconds", Value::from(s.countdown_seconds)),
-        ("quietHoursEnabled", Value::from(s.quiet_hours_enabled)),
-        ("quietHoursStart", Value::from(s.quiet_hours_start.to_string())),
-        ("quietHoursEnd", Value::from(s.quiet_hours_end.to_string())),
+        ("schedule", s.schedule.to_json()),
     ]
 }
 
 /// Writes `settings` to `path` atomically (a temporary file in the same
 /// folder, then a rename), keeping every key the file has that Slipcard
 /// does not know. Refuses to touch a file that is not a JSON object, so a
-/// hand edit with a typo is never lost.
+/// hand edit with a typo is never lost; for the same reason a schedule that
+/// was refused stays in the file until the schedule itself is changed.
 pub fn save(settings: &Settings, path: &Path) -> Result<(), SaveError> {
     let mut obj = Map::new();
     if path.exists() {
@@ -226,7 +268,11 @@ pub fn save(settings: &Settings, path: &Path) -> Result<(), SaveError> {
             _ => return Err(SaveError::FileIsInvalid("not a readable JSON object".into())),
         }
     }
+    let refused = obj.get("schedule").is_some_and(|v| Schedule::from_json(v).is_err());
     for (key, value) in file_values(settings) {
+        if key == "schedule" && refused && settings.schedule == Schedule::default() {
+            continue;
+        }
         obj.insert(key.into(), value);
     }
     let write = || -> std::io::Result<()> {
@@ -291,13 +337,20 @@ mod tests {
         assert_eq!(parse(b"{}"), defaults_load(File::Valid));
     }
 
-    /// docs/settings.example.json lists every key at its default and is read
+    /// docs/settings.example.json lists every key, all but the week at their
+    /// defaults, and is read
     /// by the macOS tests too, so the platforms cannot drift apart.
     #[test]
     fn shared_example_has_every_key_at_its_default() {
         let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/settings.example.json");
-        assert_eq!(load(&example), defaults_load(File::Valid));
-        let mut keys: Vec<String> = object(&example).keys().cloned().collect();
+        let mut l = load(&example);
+        // The schedule shows a day off and a range across midnight, switched off.
+        assert!(!l.settings.schedule.enabled);
+        l.settings.schedule = Schedule::default();
+        assert_eq!(l, defaults_load(File::Valid));
+        // The macOS app still reads the quiet hours.
+        let mut keys: Vec<String> =
+            object(&example).keys().filter(|k| !QUIET_KEYS.contains(&k.as_str())).cloned().collect();
         let mut expected: Vec<String> = KEYS.iter().map(|k| k.to_string()).collect();
         keys.sort();
         expected.sort();
@@ -321,9 +374,11 @@ mod tests {
                 card_query: "deck:English is:due".into(),
                 interval_minutes: 10,
                 countdown_seconds: 45,
-                quiet_hours_enabled: true,
-                quiet_hours_start: ClockTime::new(23, 30).unwrap(),
-                quiet_hours_end: ClockTime::new(7, 5).unwrap(),
+                schedule: Schedule::from_quiet_hours(
+                    true,
+                    ClockTime::new(23, 30).unwrap(),
+                    ClockTime::new(7, 5).unwrap()
+                ),
             }
         );
     }
@@ -385,7 +440,7 @@ mod tests {
         let s = Settings {
             interval_minutes: 30,
             anki_connect_key: Some("secret".into()),
-            quiet_hours_enabled: true,
+            schedule: Schedule { enabled: true, ..Schedule::default() },
             ..Settings::default()
         };
         save(&s, &dir.settings()).unwrap();
@@ -398,13 +453,51 @@ mod tests {
         fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
         fs::write(dir.settings(), br#"{"intervalMinutes": 5, "futureOption": {"a": [1, 2]}, "note": "mine"}"#).unwrap();
         let mut s = load(&dir.settings()).settings;
-        s.quiet_hours_enabled = true;
+        s.schedule.enabled = true;
         save(&s, &dir.settings()).unwrap();
         let saved = object(&dir.settings());
         assert_eq!(saved["note"], "mine");
         assert_eq!(saved["futureOption"]["a"], serde_json::json!([1, 2]));
         assert_eq!(saved["intervalMinutes"], 5);
-        assert_eq!(saved["quietHoursEnabled"], true);
+        assert_eq!(saved["schedule"]["enabled"], true);
+    }
+
+    /// Choosing another interval must not throw a mistyped week away; turning
+    /// the schedule on writes the one in effect.
+    #[test]
+    fn save_keeps_a_refused_schedule_until_the_schedule_is_changed() {
+        let dir = TempDir::new("refused");
+        fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
+        fs::write(dir.settings(), br#"{"schedule": {"enabled": true, "days": {"monday": "of"}}}"#).unwrap();
+        let mut s = load(&dir.settings()).settings;
+        s.interval_minutes = 30;
+        save(&s, &dir.settings()).unwrap();
+        let saved = object(&dir.settings());
+        assert_eq!(saved["schedule"]["days"], serde_json::json!({"monday": "of"}));
+        assert_eq!(saved["intervalMinutes"], 30);
+        s.schedule.enabled = true;
+        save(&s, &dir.settings()).unwrap();
+        assert_eq!(load(&dir.settings()), Load { settings: s, file: File::Valid, problems: vec![] });
+    }
+
+    #[test]
+    fn only_a_file_with_quiet_hours_and_no_schedule_is_migrated() {
+        let dir = TempDir::new("only-quiet");
+        assert!(!has_only_quiet_hours(&dir.settings()));
+        fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
+        for (text, expected) in [
+            ("{}", false),
+            (r#"{"quietHoursEnabled": true}"#, true),
+            (r#"{"quietHoursStart": "21:00"}"#, true),
+            (r#"{"quietHoursEnabled": true, "schedule": 1}"#, false),
+            ("not json", false),
+        ] {
+            fs::write(dir.settings(), text).unwrap();
+            assert_eq!(has_only_quiet_hours(&dir.settings()), expected, "{text}");
+        }
+        fs::write(dir.settings(), r#"{"quietHoursEnabled": true}"#).unwrap();
+        save(&load(&dir.settings()).settings, &dir.settings()).unwrap();
+        assert!(!has_only_quiet_hours(&dir.settings()));
     }
 
     #[test]
@@ -431,7 +524,7 @@ mod tests {
         expected.sort();
         assert_eq!(keys, expected);
         assert_eq!(saved["ankiConnectKey"], Value::Null);
-        assert_eq!(saved["quietHoursStart"], "22:00");
+        assert_eq!(saved["schedule"]["days"]["sunday"]["from"], "08:00");
         // No temporary file is left behind.
         assert_eq!(fs::read_dir(dir.settings().parent().unwrap()).unwrap().count(), 1);
     }
