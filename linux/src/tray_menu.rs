@@ -64,9 +64,17 @@ pub struct Change {
 /// None when `action` does not change the settings.
 pub fn perform(action: Action, on: &Settings, file: &Path) -> Option<Change> {
     let changed = action.applied(on)?;
-    let save_problem = match settings::save(&changed, file) {
+    let saved = if action == Action::ToggleSchedule && settings::has_refused_schedule(file) {
+        Err(SaveError::ScheduleIsRefused)
+    } else {
+        settings::save(&changed, file)
+    };
+    let save_problem = match saved {
         Ok(()) => None,
         Err(SaveError::FileIsInvalid(_)) => Some("Not saved: the settings file is invalid".to_string()),
+        Err(SaveError::ScheduleIsRefused) => {
+            Some("Not saved: the schedule in the settings file has a mistake".to_string())
+        }
         Err(SaveError::CannotWrite(_)) => Some("Not saved: the settings file cannot be written".to_string()),
     };
     Some(Change { settings: changed, save_problem })
@@ -192,9 +200,13 @@ impl Item {
 
 pub const INTERVAL_CHOICES: [u32; 5] = [5, 10, 15, 30, 60];
 
-/// The message the settings file's state gives the tray.
-pub fn settings_warning(file: &settings::File) -> Option<String> {
-    matches!(file, settings::File::Invalid(_)).then(|| "Settings file is invalid: using the defaults".to_string())
+/// The menu's warning about the settings file: it cannot be used at all, or
+/// its schedule has a mistake.
+pub fn settings_warning(load: &settings::Load) -> Option<String> {
+    if let settings::File::Invalid(_) = load.file {
+        return Some("Settings file is invalid: using the defaults".into());
+    }
+    load.schedule_problem().map(|field| format!("Mistake in {field}: keeping the last valid schedule"))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -410,6 +422,23 @@ mod tests {
     }
 
     #[test]
+    fn a_schedule_with_a_mistake_is_named_in_the_menu_and_not_overwritten() {
+        let file = std::env::temp_dir().join(format!("slipcard-refused-{}.json", std::process::id()));
+        let text = r#"{"schedule": {"enabled": true, "days": {"monday": "of"}}}"#;
+        std::fs::write(&file, text).unwrap();
+        let load = settings::load(&file);
+        assert_eq!(
+            settings_warning(&load).unwrap(),
+            "Mistake in schedule.days.monday: keeping the last valid schedule"
+        );
+        let change = perform(Action::ToggleSchedule, &load.settings, &file).unwrap();
+        assert!(change.settings.schedule.enabled, "the switch works until the next start");
+        assert_eq!(change.save_problem.unwrap(), "Not saved: the schedule in the settings file has a mistake");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
     fn schedule_switch_shows_its_state() {
         for enabled in [false, true] {
             let settings = Settings { schedule: Schedule { enabled, ..Schedule::default() }, ..Settings::default() };
@@ -466,12 +495,12 @@ mod tests {
 
     #[test]
     fn an_invalid_settings_file_is_the_first_line() {
-        let warning = settings_warning(&settings::parse(b"oops").file);
+        let warning = settings_warning(&settings::parse(b"oops"));
         let m = menu(&TrayState { settings_warning: warning, ..connected(Some(1)) });
         assert_eq!(m.state_lines[0], "Settings file is invalid: using the defaults");
         assert_eq!(m.items[0].kind, Kind::Info);
-        assert_eq!(settings_warning(&settings::File::Valid), None);
-        assert_eq!(settings_warning(&settings::File::Missing), None);
+        assert_eq!(settings_warning(&settings::parse(b"{}")), None);
+        assert_eq!(settings_warning(&settings::load(Path::new("/nonexistent/settings.json"))), None);
     }
 
     #[test]

@@ -61,7 +61,7 @@ impl Schedule {
             None => problems.push("schedule.enabled: expected true or false".to_string()),
         }
         let empty = Map::new();
-        let days = value.get("days").and_then(Value::as_object).unwrap_or_else(|| {
+        let days = value.get("days").and_then(Value::as_object).filter(|d| !d.is_empty()).unwrap_or_else(|| {
             problems.push("schedule.days: expected the seven weekdays".to_string());
             &empty
         });
@@ -113,15 +113,22 @@ impl Schedule {
         if self.is_active(at, &utc_offset) {
             return Some(at);
         }
-        // An active stretch begins where some day's range does. Eight days:
-        // the only active day may be today's weekday, already over.
+        // Two weeks: the only range of the week may fall into the hour that a
+        // clock change skips.
         let today = (at + utc_offset(at)).div_euclid(DAY);
-        (today..=today + 7).find_map(|day| {
-            let local = day * DAY + minutes(self.days[weekday(day)]?.from) * 60;
-            // Around a clock change the start may not exist or come twice:
-            // go from the earliest reading of it to the latest.
-            let (a, b) = (utc_offset(local - DAY), utc_offset(local + DAY));
-            (local - a.max(b)..=local - a.min(b)).step_by(60).find(|&t| t > at && self.is_active(t, &utc_offset))
+        (today..=today + 14).find_map(|day| {
+            let midnight = day * DAY;
+            let (a, b) = (utc_offset(midnight - DAY), utc_offset(midnight + 2 * DAY));
+            if a == b {
+                // An active stretch begins where the day's range does.
+                let t = midnight + minutes(self.days[weekday(day)]?.from) * 60 - a;
+                return (t > at).then_some(t);
+            }
+            // The clock changes about then: a start may be skipped or come
+            // twice, and the change itself may lead into a range.
+            (midnight - a.max(b)..midnight + DAY - a.min(b))
+                .step_by(60)
+                .find(|&t| t > at && self.is_active(t, &utc_offset))
         })
     }
 

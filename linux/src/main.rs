@@ -130,7 +130,7 @@ fn next_card() -> glib::ExitCode {
         let state = tray_menu::TrayState {
             anki,
             due_count: due,
-            settings_warning: tray_menu::settings_warning(&load.file),
+            settings_warning: tray_menu::settings_warning(&load),
             settings: s.clone(),
             ..tray_menu::TrayState::default()
         };
@@ -261,23 +261,30 @@ struct App {
     login_problem: RefCell<Option<String>>,
 }
 
-/// Writes the schedule into a file that still has quiet hours. A file with a
-/// value that was ignored is left for the person to mend.
-fn migrate_settings(path: &std::path::Path, load: &settings::Load) {
-    if !load.problems.is_empty() || !settings::has_only_quiet_hours(path) {
-        return;
-    }
-    match settings::save(&load.settings, path) {
-        Ok(()) => println!("settings: the quiet hours are now a weekly schedule"),
+/// Writes the schedule into a file that still has quiet hours, and keeps the
+/// schedule in effect for a start with a file whose schedule has a mistake.
+fn keep_schedule(path: &std::path::Path, load: &settings::Load) {
+    match settings::migrate_quiet_hours(path) {
+        Ok(true) => println!("settings: the quiet hours are now a weekly schedule"),
+        Ok(false) => {}
         Err(e) => eprintln!("settings: {e}"),
+    }
+    if load.file == settings::File::Valid && load.schedule_problem().is_none() {
+        remember_schedule(path, &load.settings);
+    }
+}
+
+fn remember_schedule(path: &std::path::Path, settings: &settings::Settings) {
+    if let Err(e) = settings::save_last_schedule(&settings.schedule, path) {
+        eprintln!("settings: cannot keep the schedule: {e}");
     }
 }
 
 fn run(show_after: Option<u32>) -> glib::ExitCode {
     let (path, load) = load_settings();
     log_settings(&path, &load);
-    migrate_settings(&path, &load);
-    let warning = tray_menu::settings_warning(&load.file);
+    keep_schedule(&path, &load);
+    let warning = tray_menu::settings_warning(&load);
     let settings = load.settings;
     let app = gtk::Application::builder().application_id(APP_ID).build();
     app.connect_startup(|_| {
@@ -478,6 +485,9 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
                 let schedule = if c.settings.schedule.enabled { "on" } else { "off" };
                 let saved = c.save_problem.clone().unwrap_or_else(|| "saved".into());
                 println!("tray: interval {} min, schedule {schedule}; {saved}", c.settings.interval_minutes);
+                if c.save_problem.is_none() {
+                    remember_schedule(&state.settings_path, &c.settings);
+                }
                 *state.save_problem.borrow_mut() = c.save_problem;
                 *state.settings.borrow_mut() = c.settings;
                 arm(state);
@@ -545,22 +555,25 @@ fn watch_pause_end(state: &Rc<App>) {
 
 /// One timer, at the scheduler's next fire time (a second late on purpose,
 /// so it never fires before it); none while a popup is up or a card is being
-/// fetched. After a suspend the monotonic timer fires late in wall time, and
-/// the scheduler's lateness rule turns that into one more interval.
+/// fetched. When the due time passed during a suspend, the scheduler's
+/// lateness rule turns that into one more interval.
 fn arm(state: &Rc<App>) {
     if let Some(id) = state.timer.borrow_mut().take() {
         id.remove();
     }
     let Some(fire) = state.flow.borrow().next_fire() else { return };
-    let delay = Duration::from_secs((fire - now_secs()).max(0) as u64 + 1);
+    // At most a minute at a time: the timer does not count a suspend, and the
+    // night before the next active range is long. An early tick only waits on.
+    let delay = Duration::from_secs(((fire - now_secs()).max(0) as u64 + 1).min(60));
     let for_timer = state.clone();
     let id = glib::timeout_add_local_once(delay, move || {
         // A one-shot source is gone once it fired: forget it, do not remove it.
         for_timer.timer.borrow_mut().take();
         let step = for_timer.flow.borrow_mut().timer_fired(now_secs());
         perform(&for_timer, step);
-        // The next popup may have moved.
-        update_tray(&for_timer);
+        if for_timer.flow.borrow().next_fire() != Some(fire) {
+            update_tray(&for_timer);
+        }
     });
     *state.timer.borrow_mut() = Some(id);
 }

@@ -144,8 +144,9 @@ midnight and belongs to the day it starts: Friday's above ends on Saturday at
 comes when the next one starts, one popup and not one for each interval missed.
 A schedule with a mistake (a time that does not exist, an unknown or missing
 weekday, a range whose start and end are the same) is refused as a whole: the
-log names the field, the last valid schedule stays in effect, and the file
-keeps what you wrote until you switch the schedule in the tray.
+menu and the log name the field, the last valid schedule stays in effect
+(Slipcard keeps it in `last-schedule.json` beside the settings), and the file
+keeps what you wrote.
 
 On Linux a file that still has `quietHoursEnabled`, `quietHoursStart` and
 `quietHoursEnd` and no `schedule` is read as one with the same effect, and the

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Map, Value};
 
+use super::{Range, Schedule};
 use crate::flow::PopupFlow;
 use crate::scheduler::Scheduler;
 use crate::settings::{self, Load, Settings};
@@ -482,4 +483,61 @@ fn ac8_the_example_file_and_the_documents_describe_the_schedule() {
         migration.contains("equal") && migration.contains("off"),
         "the migration text does not say that equal start and end means off"
     );
+}
+
+// AC-2 AC-7: against a scan of every minute, around clock changes in both
+// directions, at 00:00, 02:00 and 03:00 local and by one hour or a half.
+#[test]
+fn next_active_agrees_with_a_scan_of_every_minute() {
+    let mut seed = 7u64;
+    let mut random = |n: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % n
+    };
+    let clock = |m: u64| crate::settings::ClockTime::new((m / 60) as u8, (m % 60) as u8).unwrap();
+    for case in 0..400 {
+        let mut week = Schedule { enabled: true, days: [None; 7] };
+        for day in &mut week.days {
+            if random(3) == 0 {
+                // Mostly short and near the change.
+                let from = random(300);
+                let to = if random(2) == 0 { from + 1 + random(90) } else { random(1440) };
+                *day = (from != to).then(|| Range { from: clock(from), to: clock(to) });
+            }
+        }
+        let before = [0, 3600, 7200, 34200][random(4) as usize];
+        let step = [3600, -3600, 1800, -1800][random(4) as usize];
+        let change = MONDAY + 7 * 86400 + [0, 2, 3][random(3) as usize] * 3600 - before;
+        let offset = |t: i64| if t < change { before } else { before + step };
+        let at = change - 86400 * 8 + (random(10 * 1440) as i64) * 60;
+        let expected = (0..=15 * 1440).map(|m| at + m * 60).find(|&t| week.is_active(t, offset));
+        assert_eq!(week.next_active(at, offset), expected, "case {case}: {week:?} change {change} at {at}");
+    }
+}
+
+// The only range of the week is in the hour that the clock change skips.
+#[test]
+fn next_active_looks_past_a_week_whose_only_range_is_skipped() {
+    let mut week = Schedule { enabled: true, days: [None; 7] };
+    week.days[0] = Schedule::from_quiet_hours(true, clock(3, 10), clock(3, 0)).days[0];
+    let change = at(7, 3, 0);
+    let offset = |t: i64| if t < change { 0 } else { 3600 };
+    assert_eq!(week.next_active(at(0, 4, 0), offset), Some(at(14, 2, 0)));
+}
+
+fn clock(hour: u8, minute: u8) -> crate::settings::ClockTime {
+    crate::settings::ClockTime::new(hour, minute).unwrap()
+}
+
+// A suspend through the night: ticks go on after the wake, and the popup
+// comes at the start of the range.
+#[test]
+fn early_ticks_in_the_night_do_not_move_the_popup() {
+    let s = with_schedule(schedule(true, days("08:00", "22:00", &[])));
+    let mut s = scheduler(&s, at(0, 21, 59));
+    for now in (at(0, 22, 0)..at(0, 23, 0)).chain(at(1, 7, 30)..at(1, 8, 0)).step_by(60) {
+        assert!(!s.tick(now), "{now}");
+        assert_eq!(s.next_fire(), Some(at(1, 8, 0)));
+    }
+    assert!(s.tick(at(1, 8, 0) + 1));
 }

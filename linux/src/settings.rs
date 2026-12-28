@@ -101,8 +101,18 @@ pub struct Load {
     pub problems: Vec<String>,
 }
 
+impl Load {
+    /// The first field of the schedule that is wrong, when it was refused.
+    pub fn schedule_problem(&self) -> Option<&str> {
+        self.problems.iter().filter_map(|p| p.split(": ").next()).find(|key| {
+            *key == "schedule" || key.starts_with("schedule.")
+        })
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum SaveError {
+    ScheduleIsRefused,
     FileIsInvalid(String),
     CannotWrite(String),
 }
@@ -111,6 +121,7 @@ impl fmt::Display for SaveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SaveError::FileIsInvalid(reason) => write!(f, "the settings file is {reason}; not overwriting it"),
+            SaveError::ScheduleIsRefused => write!(f, "the schedule in the settings file has a mistake; not overwriting it"),
             SaveError::CannotWrite(e) => write!(f, "cannot write the settings file: {e}"),
         }
     }
@@ -131,7 +142,10 @@ pub fn default_path(env: impl Fn(&str) -> Option<String>) -> PathBuf {
 
 pub fn load(path: &Path) -> Load {
     match fs::read(path) {
-        Ok(data) => parse(&data),
+        Ok(data) => {
+            let schedule = last_schedule(path).unwrap_or_default();
+            parse_keeping(&data, &Settings { schedule, ..Settings::default() })
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             Load { settings: Settings::default(), file: File::Missing, problems: vec![] }
         }
@@ -211,12 +225,48 @@ fn has_quiet_hours(obj: &Map<String, Value>) -> bool {
     QUIET_KEYS.iter().any(|k| obj.contains_key(*k))
 }
 
-/// Whether the file has quiet hours and no schedule yet.
-pub fn has_only_quiet_hours(path: &Path) -> bool {
-    let Some(Value::Object(obj)) = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()) else {
-        return false;
+/// Adds the schedule to a file that has quiet hours and no schedule, and
+/// changes nothing else in it. False when there was nothing to do; quiet
+/// hours with a mistake are left for the person to mend.
+pub fn migrate_quiet_hours(path: &Path) -> Result<bool, SaveError> {
+    let Some(Value::Object(mut obj)) = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()) else {
+        return Ok(false);
     };
-    has_quiet_hours(&obj) && !obj.contains_key("schedule")
+    if !has_quiet_hours(&obj) || obj.contains_key("schedule") {
+        return Ok(false);
+    }
+    let mut mistake = false;
+    let schedule = schedule_from_quiet_hours(&obj, &mut |_, _, _| mistake = true);
+    if mistake {
+        return Ok(false);
+    }
+    obj.insert("schedule".into(), schedule.to_json());
+    write_object(obj, path).map(|()| true)
+}
+
+/// The last valid schedule, beside the settings file: what applies at a start
+/// with a schedule that has a mistake.
+fn last_schedule_path(settings: &Path) -> PathBuf {
+    settings.with_file_name("last-schedule.json")
+}
+
+fn last_schedule(settings: &Path) -> Option<Schedule> {
+    let value: Value = serde_json::from_slice(&fs::read(last_schedule_path(settings)).ok()?).ok()?;
+    Schedule::from_json(&value).ok()
+}
+
+pub fn save_last_schedule(schedule: &Schedule, settings: &Path) -> Result<(), SaveError> {
+    if last_schedule(settings).as_ref() == Some(schedule) {
+        return Ok(());
+    }
+    let Value::Object(obj) = schedule.to_json() else { unreachable!("a schedule is an object") };
+    write_object(obj, &last_schedule_path(settings))
+}
+
+/// Whether the file has a schedule with a mistake.
+pub fn has_refused_schedule(path: &Path) -> bool {
+    let value: Option<Value> = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok());
+    value.as_ref().and_then(|v| v.get("schedule")).is_some_and(|s| Schedule::from_json(s).is_err())
 }
 
 /// Quiet hours as they were read: off, 22:00 to 08:00, unless the file says
@@ -258,8 +308,8 @@ fn file_values(s: &Settings) -> [(&'static str, Value); 6] {
 /// Writes `settings` to `path` atomically (a temporary file in the same
 /// folder, then a rename), keeping every key the file has that Slipcard
 /// does not know. Refuses to touch a file that is not a JSON object, so a
-/// hand edit with a typo is never lost; for the same reason a schedule that
-/// was refused stays in the file until the schedule itself is changed.
+/// hand edit with a typo is never lost; for the same reason a schedule
+/// with a mistake stays in the file as it is.
 pub fn save(settings: &Settings, path: &Path) -> Result<(), SaveError> {
     let mut obj = Map::new();
     if path.exists() {
@@ -270,11 +320,15 @@ pub fn save(settings: &Settings, path: &Path) -> Result<(), SaveError> {
     }
     let refused = obj.get("schedule").is_some_and(|v| Schedule::from_json(v).is_err());
     for (key, value) in file_values(settings) {
-        if key == "schedule" && refused && settings.schedule == Schedule::default() {
+        if key == "schedule" && refused {
             continue;
         }
         obj.insert(key.into(), value);
     }
+    write_object(obj, path)
+}
+
+fn write_object(obj: Map<String, Value>, path: &Path) -> Result<(), SaveError> {
     let write = || -> std::io::Result<()> {
         let dir = path.parent().unwrap_or(Path::new("."));
         fs::create_dir_all(dir)?;
@@ -283,7 +337,7 @@ pub fn save(settings: &Settings, path: &Path) -> Result<(), SaveError> {
             path.file_name().and_then(|n| n.to_str()).unwrap_or("settings.json")
         ));
         let mut f = fs::File::create(&tmp)?;
-        f.write_all(serde_json::to_string_pretty(&Value::Object(obj.clone())).expect("a JSON map").as_bytes())?;
+        f.write_all(serde_json::to_string_pretty(&Value::Object(obj)).expect("a JSON map").as_bytes())?;
         f.write_all(b"\n")?;
         f.sync_all()?;
         fs::rename(&tmp, path)
@@ -462,42 +516,65 @@ mod tests {
         assert_eq!(saved["schedule"]["enabled"], true);
     }
 
-    /// Choosing another interval must not throw a mistyped week away; turning
-    /// the schedule on writes the one in effect.
+    /// Choosing another interval must not throw a mistyped week away.
     #[test]
-    fn save_keeps_a_refused_schedule_until_the_schedule_is_changed() {
+    fn save_never_writes_over_a_schedule_with_a_mistake() {
         let dir = TempDir::new("refused");
         fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
         fs::write(dir.settings(), br#"{"schedule": {"enabled": true, "days": {"monday": "of"}}}"#).unwrap();
+        assert!(has_refused_schedule(&dir.settings()));
         let mut s = load(&dir.settings()).settings;
         s.interval_minutes = 30;
-        save(&s, &dir.settings()).unwrap();
-        let saved = object(&dir.settings());
-        assert_eq!(saved["schedule"]["days"], serde_json::json!({"monday": "of"}));
-        assert_eq!(saved["intervalMinutes"], 30);
         s.schedule.enabled = true;
         save(&s, &dir.settings()).unwrap();
-        assert_eq!(load(&dir.settings()), Load { settings: s, file: File::Valid, problems: vec![] });
+        let saved = object(&dir.settings());
+        assert_eq!(saved["schedule"], serde_json::json!({"enabled": true, "days": {"monday": "of"}}));
+        assert_eq!(saved["intervalMinutes"], 30);
     }
 
     #[test]
-    fn only_a_file_with_quiet_hours_and_no_schedule_is_migrated() {
-        let dir = TempDir::new("only-quiet");
-        assert!(!has_only_quiet_hours(&dir.settings()));
+    fn a_start_with_a_mistyped_schedule_keeps_the_last_valid_one() {
+        let dir = TempDir::new("last");
         fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
-        for (text, expected) in [
-            ("{}", false),
-            (r#"{"quietHoursEnabled": true}"#, true),
-            (r#"{"quietHoursStart": "21:00"}"#, true),
-            (r#"{"quietHoursEnabled": true, "schedule": 1}"#, false),
-            ("not json", false),
+        fs::write(dir.settings(), br#"{"schedule": {"enabled": true, "days": {}}}"#).unwrap();
+        // Nothing to keep yet.
+        assert_eq!(load(&dir.settings()).settings.schedule, Schedule::default());
+        let mut mine = Schedule { enabled: true, ..Schedule::default() };
+        mine.days[6] = None;
+        save_last_schedule(&mine, &dir.settings()).unwrap();
+        let l = load(&dir.settings());
+        assert_eq!(l.settings.schedule, mine);
+        assert_eq!(l.schedule_problem(), Some("schedule.days"));
+        // Only for a schedule with a mistake: without one the default applies.
+        fs::write(dir.settings(), b"{}").unwrap();
+        let l = load(&dir.settings());
+        assert_eq!((l.settings.schedule, l.schedule_problem()), (Schedule::default(), None));
+    }
+
+    #[test]
+    fn the_migration_adds_the_schedule_and_changes_nothing_else() {
+        let dir = TempDir::new("migrate-only");
+        assert_eq!(migrate_quiet_hours(&dir.settings()), Ok(false));
+        fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
+        for text in [
+            "{}",
+            "not json",
+            r#"{"quietHoursEnabled": true, "schedule": 1}"#,
+            r#"{"quietHoursEnabled": true, "quietHoursStart": "9pm"}"#,
         ] {
             fs::write(dir.settings(), text).unwrap();
-            assert_eq!(has_only_quiet_hours(&dir.settings()), expected, "{text}");
+            assert_eq!(migrate_quiet_hours(&dir.settings()), Ok(false), "{text}");
+            assert_eq!(fs::read_to_string(dir.settings()).unwrap(), text);
         }
-        fs::write(dir.settings(), r#"{"quietHoursEnabled": true}"#).unwrap();
-        save(&load(&dir.settings()).settings, &dir.settings()).unwrap();
-        assert!(!has_only_quiet_hours(&dir.settings()));
+        // A mistake elsewhere does not stop it, and stays as it is.
+        fs::write(dir.settings(), r#"{"intervalMinutes": 0, "quietHoursEnabled": true, "mine": [1]}"#).unwrap();
+        assert_eq!(migrate_quiet_hours(&dir.settings()), Ok(true));
+        let mut out = object(&dir.settings());
+        let schedule = Schedule::from_json(&out.remove("schedule").unwrap()).unwrap();
+        assert_eq!(schedule, Schedule { enabled: true, ..Schedule::default() });
+        let rest = serde_json::json!({"intervalMinutes": 0, "quietHoursEnabled": true, "mine": [1]});
+        assert_eq!(Value::Object(out), rest);
+        assert_eq!(migrate_quiet_hours(&dir.settings()), Ok(false));
     }
 
     #[test]
