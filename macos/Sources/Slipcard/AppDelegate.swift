@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let pauseURL = PauseStateStore.appURL()
     private var settingsWarning: String?
     private var saveProblem: String?
+    private var pauseProblem: String?
+    /// Fires when the hour pause ends, so that the tray stops showing it.
+    private var pauseTimer: Timer?
     private var loginProblem: String?
     private var client: AnkiConnectClient?
     private var flow = PopupFlow(scheduler: Scheduler(settings: .defaults, now: Date()))
@@ -56,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         arm()
+        watchPauseEnd()
         NSLog("scheduler: every %d min; first popup at %@", settings.intervalMinutes, "\(flow.nextFire.map { "\($0)" } ?? "-")")
         if let showAfter { nextWordNow(after: showAfter) }
     }
@@ -81,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             saveProblem: saveProblem)
         state.startAtLogin = StartAtLogin.state()
         state.loginProblem = loginProblem
+        state.pauseProblem = pauseProblem
         let model = TrayMenu(state)
         menu.removeAllItems()
         for item in model.items { menu.addItem(menuItem(item)) }
@@ -164,9 +169,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func savePause() {
         do {
             try PauseStateStore.save(flow.pause(now: Date()), to: pauseURL)
+            pauseProblem = nil
         } catch {
             NSLog("pause: cannot write %@: %@", pauseURL.path, "\(error)")
+            pauseProblem = "Not saved: a restart will not keep this change of the pause"
         }
+        watchPauseEnd()
+    }
+
+    /// `arm` waits for the next popup, one interval after an hour pause ends;
+    /// the tray has to change when the pause itself ends.
+    private func watchPauseEnd() {
+        pauseTimer?.invalidate()
+        pauseTimer = nil
+        guard case .forAnHour(let until)? = flow.pause(now: Date()) else { return }
+        let t = Timer(fire: until, interval: 0, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.updateTray()
+                // Still paused if the clock was set back meanwhile.
+                self.watchPauseEnd()
+            }
+        }
+        RunLoop.main.add(t, forMode: .common)
+        pauseTimer = t
     }
 
     /// Opens the file in the default editor; a missing file is created first

@@ -102,6 +102,8 @@ pub struct TrayState {
     pub settings_warning: Option<String>,
     /// The last change from the tray could not be written.
     pub save_problem: Option<String>,
+    /// The last change of the pause could not be written to its state file.
+    pub pause_problem: Option<String>,
     pub settings: Settings,
     pub start_at_login: LoginItem,
     /// The last Start at login change failed.
@@ -124,6 +126,7 @@ impl Default for TrayState {
             quiet_until: None,
             settings_warning: None,
             save_problem: None,
+            pause_problem: None,
             settings: Settings::default(),
             start_at_login: LoginItem::Unavailable,
             login_problem: None,
@@ -215,6 +218,7 @@ impl TrayMenu {
         let mut lines = Vec::new();
         lines.extend(state.settings_warning.clone());
         lines.extend(state.save_problem.clone());
+        lines.extend(state.pause_problem.clone());
         lines.extend(state.login_problem.clone());
         // Agreed order (StatusKind): Anki failure, inactive machine, pause,
         // outside the schedule, demo mode.
@@ -371,6 +375,12 @@ mod tests {
         let m = menu(&TrayState { anki: State::Connected, login_problem: Some("Start at login: no".into()), ..TrayState::default() });
         assert_eq!(m.state_lines.first().map(String::as_str), Some("Start at login: no"));
         assert_eq!(item(&m, "Start at login: no").unwrap().kind, Kind::Info);
+    }
+
+    #[test]
+    fn a_pause_problem_is_a_state_line() {
+        let m = menu(&TrayState { anki: State::Connected, pause_problem: Some("Pause not saved".into()), ..TrayState::default() });
+        assert_eq!(m.state_lines, ["Pause not saved", "Connected to Anki"]);
     }
 
     #[test]

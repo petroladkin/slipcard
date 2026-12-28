@@ -64,6 +64,12 @@ import Testing
         #expect(item(m, "Start at login: no")?.kind == .info)
     }
 
+    @Test func aPauseProblemIsAStateLine() {
+        var state = TrayState(anki: .connected)
+        state.pauseProblem = "Pause not saved"
+        #expect(menu(state).stateLines == ["Pause not saved", "Connected to Anki"])
+    }
+
     @Test func loginItemFollowsTheServiceStatus() {
         // SMAppService.Status: notRegistered 0, enabled 1, requiresApproval 2, notFound 3.
         #expect([0, 1, 2, 3, 9].map(LoginItem.init(serviceStatus:)) == [.off, .on, .needsApproval, .unavailable, .unavailable])

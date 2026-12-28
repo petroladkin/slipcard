@@ -250,6 +250,9 @@ struct App {
     pause_path: std::path::PathBuf,
     settings_warning: Option<String>,
     save_problem: RefCell<Option<String>>,
+    pause_problem: RefCell<Option<String>>,
+    /// Fires when the hour pause ends, so that the tray stops showing it.
+    pause_timer: RefCell<Option<glib::SourceId>>,
     due_count: Cell<Option<usize>>,
     tray: RefCell<Option<ksni::blocking::Handle<tray::Tray>>>,
     /// The XDG autostart entry: its presence is "Start at login".
@@ -297,12 +300,15 @@ fn run(show_after: Option<u32>) -> glib::ExitCode {
             pause_path,
             settings_warning: warning.clone(),
             save_problem: RefCell::new(None),
+            pause_problem: RefCell::new(None),
+            pause_timer: RefCell::new(None),
             due_count: Cell::new(None),
             tray: RefCell::new(None),
             autostart_path: autostart::path(|name| std::env::var(name).ok()),
             login_problem: RefCell::new(None),
         });
         arm(&state);
+        watch_pause_end(&state);
         println!(
             "scheduler: every {} min; first popup in {} s",
             settings.interval_minutes,
@@ -358,6 +364,7 @@ fn tray_state(state: &App) -> tray_menu::TrayState {
     );
     t.start_at_login = login_item(&state.autostart_path);
     t.login_problem = state.login_problem.borrow().clone();
+    t.pause_problem = state.pause_problem.borrow().clone();
     t
 }
 
@@ -419,6 +426,8 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
     use tray_menu::Action;
     let action = match event {
         tray::Event::MenuOpened => {
+            // At once, so a slow Anki does not leave an old state on show.
+            update_tray(state);
             refresh_due_count(state);
             return;
         }
@@ -490,11 +499,33 @@ fn next_word_now(state: &Rc<App>) {
 }
 
 /// Keeps the pause for the next start, after every change of it.
-fn save_pause(state: &App) {
+fn save_pause(state: &Rc<App>) {
     let pause = state.flow.borrow().pause(now_secs());
-    if let Err(e) = pause_state::save(pause, &state.pause_path) {
+    let saved = pause_state::save(pause, &state.pause_path);
+    if let Err(e) = &saved {
         eprintln!("pause: cannot write {}: {e}", state.pause_path.display());
     }
+    *state.pause_problem.borrow_mut() =
+        saved.is_err().then(|| "Not saved: a restart will not keep this change of the pause".into());
+    watch_pause_end(state);
+}
+
+/// The scheduler's timer is armed for the next popup, one interval after an
+/// hour pause ends; the tray has to change when the pause itself ends.
+fn watch_pause_end(state: &Rc<App>) {
+    if let Some(id) = state.pause_timer.borrow_mut().take() {
+        id.remove();
+    }
+    let now = now_secs();
+    let Some(scheduler::Pause::ForAnHour { until }) = state.flow.borrow().pause(now) else { return };
+    let for_timer = state.clone();
+    let id = glib::timeout_add_local_once(Duration::from_secs((until - now) as u64 + 1), move || {
+        for_timer.pause_timer.borrow_mut().take();
+        update_tray(&for_timer);
+        // Still paused if the clock was set back meanwhile.
+        watch_pause_end(&for_timer);
+    });
+    *state.pause_timer.borrow_mut() = Some(id);
 }
 
 /// One timer, at the scheduler's next fire time (a second late on purpose,

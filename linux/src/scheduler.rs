@@ -80,8 +80,18 @@ impl Scheduler {
     pub fn apply(&mut self, settings: &Settings, now: i64) {
         self.interval = interval_of(settings);
         self.quiet_hours = quiet_of(settings);
+        self.restart_wait(now);
+    }
+
+    /// The wait before the next popup: one interval from `now`, or from the
+    /// end of the hour pause running at `now`.
+    fn wait_from(&self, now: i64) -> Phase {
+        Phase::Waiting { due: self.paused_until(now).unwrap_or(now) + self.interval }
+    }
+
+    fn restart_wait(&mut self, now: i64) {
         if let Phase::Waiting { .. } = self.phase {
-            self.phase = Phase::Waiting { due: now + self.interval };
+            self.phase = self.wait_from(now);
         }
     }
 
@@ -129,24 +139,22 @@ impl Scheduler {
 
     /// The popup closed (answered, closed or timed out).
     pub fn popup_closed(&mut self, now: i64) {
-        self.phase = Phase::Waiting { due: now + self.interval };
+        self.phase = self.wait_from(now);
     }
 
     pub fn pause_for_an_hour(&mut self, now: i64) {
-        let end = now + PAUSE_LENGTH;
         self.paused_until_resumed = false;
-        self.paused_until = Some(end);
-        if let Phase::Waiting { .. } = self.phase {
-            self.phase = Phase::Waiting { due: end + self.interval };
-        }
+        self.paused_until = Some(now + PAUSE_LENGTH);
+        self.restart_wait(now);
     }
 
     pub fn resume(&mut self, now: i64) {
-        let was_until_resumed = std::mem::take(&mut self.paused_until_resumed);
-        if self.paused_until.take().is_some() || was_until_resumed {
-            if let Phase::Waiting { .. } = self.phase {
-                self.phase = Phase::Waiting { due: now + self.interval };
-            }
+        // An hour that is already over changed the wait when it was chosen.
+        let was_paused = self.is_paused(now);
+        self.paused_until = None;
+        self.paused_until_resumed = false;
+        if was_paused {
+            self.restart_wait(now);
         }
     }
 
@@ -176,9 +184,7 @@ impl Scheduler {
                 }
                 self.paused_until_resumed = false;
                 self.paused_until = Some(until);
-                if let Phase::Waiting { .. } = self.phase {
-                    self.phase = Phase::Waiting { due: until + self.interval };
-                }
+                self.restart_wait(now);
             }
         }
     }
@@ -207,9 +213,7 @@ impl Scheduler {
 
     /// The machine woke up: one interval from now before the next popup.
     pub fn did_wake(&mut self, now: i64) {
-        if let Phase::Waiting { .. } = self.phase {
-            self.phase = Phase::Waiting { due: now + self.interval };
-        }
+        self.restart_wait(now);
     }
 
     /// Whether `at` falls inside quiet hours (start included, end not; a
@@ -355,7 +359,10 @@ mod tests {
         s.popup_closed(at("10:17"));
         assert!(!s.tick(at("10:32")));
         assert!(!s.tick(at("11:15")));
-        assert_eq!(s.next_fire(), Some(at("11:16")));
+        // One interval after the pause ends, as when it is chosen between popups.
+        assert_eq!(s.next_fire(), Some(at("11:31")));
+        assert!(!s.tick(at("11:16")));
+        assert!(s.tick(at("11:31")));
     }
 
     // AC-3 quiet hours
@@ -787,6 +794,11 @@ mod pause_tests {
                     "pause_until_resumed" => s.pause_until_resumed(at),
                     "resume" => s.resume(at),
                     "popup_closed" => s.popup_closed(at),
+                    "did_wake" => s.did_wake(at),
+                    "set_interval" => {
+                        let minutes = (step["seconds"].as_i64().unwrap() / 60) as u32;
+                        s.apply(&Settings { interval_minutes: minutes, ..Settings::default() }, at);
+                    }
                     "next_word_now" => assert_eq!(Some(s.next_word_now(at)), expect, "{label}"),
                     "tick" => assert_eq!(Some(s.tick(at)), expect, "{label}"),
                     other => panic!("{label}: unknown step {other}"),

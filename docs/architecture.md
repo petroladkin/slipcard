@@ -55,9 +55,11 @@ cross-platform toolkits hide or do not expose:
   - pause until resumed: no popup at all until Resume, however long that
     takes; then the first popup comes one interval after Resume, with no
     catch-up;
-  - both pauses are kept in a state file beside the settings file (in the
-    app container on macOS), read at start and shown only in the tray, never
-    in the settings and never shared with another machine;
+  - a popup that is open or a card asked for by hand is not touched by a
+    pause; one the timer was about to show is not shown;
+  - both pauses are kept in a state file beside the settings file, read at
+    start and shown only in the tray, never in the settings and never shared
+    with another machine;
   - quiet hours (local time, the range may cross midnight, the end
     excluded): a popup due inside the range comes at its end;
   - "next word now" shows a popup at once, even during a pause or quiet

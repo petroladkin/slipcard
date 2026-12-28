@@ -1,5 +1,5 @@
 {
-  "comment": "Pause rules shared by the macOS and Linux tests. Times are seconds from the start; the interval is interval_seconds (900 s = 15 min unless a case sets its own interval_seconds), UTC offset 0. Steps: pause_for_an_hour, pause_until_resumed, resume, next_word_now (expect true/false), popup_closed, tick (expect true/false); next_fire (number or null) is checked after the step when present. restored_pause: the pause read from the state file at start. Cases are classified by what their steps do (resume from a pause until resumed, resume from an hour pause, an hour pause ending by itself); each class must run at 300, 900 and 2700 s.",
+  "comment": "Pause rules shared by the macOS and Linux tests. Times are seconds from the start; the interval is interval_seconds (900 s = 15 min unless a case sets its own interval_seconds), UTC offset 0. Steps: pause_for_an_hour, pause_until_resumed, resume, next_word_now (expect true/false), popup_closed, set_interval (seconds: the interval changed in the tray), did_wake (the machine woke from sleep), tick (expect true/false); next_fire (number or null) is checked after the step when present. restored_pause: the pause read from the state file at start. Cases are classified by what their steps do (resume from a pause until resumed, resume from an hour pause, an hour pause ending by itself); each class must run at 300, 900 and 2700 s.",
   "interval_seconds": 900,
   "cases": [
     {
@@ -429,11 +429,187 @@
           "at": 2850,
           "do": "tick",
           "expect": true
+        }
+      ]
+    },
+    {
+      "name": "hour_pause_chosen_while_a_popup_is_open_still_waits_one_interval_after_it",
+      "interval_seconds": 3600,
+      "steps": [
+        {
+          "at": 3600,
+          "do": "tick",
+          "expect": true
+        },
+        {
+          "at": 3610,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 3630,
+          "do": "popup_closed",
+          "next_fire": 10810
+        },
+        {
+          "at": 7210,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 7230,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 10810,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "a_popup_closed_late_in_an_hour_pause_waits_one_interval_after_the_pause",
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 2790,
+          "do": "next_word_now",
+          "expect": true
+        },
+        {
+          "at": 2800,
+          "do": "popup_closed",
+          "next_fire": 4600
         },
         {
           "at": 3700,
           "do": "tick",
           "expect": false
+        },
+        {
+          "at": 4600,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "an_interval_changed_in_an_hour_pause_counts_from_its_end",
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 3000,
+          "do": "set_interval",
+          "seconds": 1800,
+          "next_fire": 5500
+        },
+        {
+          "at": 4800,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 5500,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "waking_in_an_hour_pause_waits_one_interval_after_it",
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 3400,
+          "do": "did_wake",
+          "next_fire": 4600
+        },
+        {
+          "at": 4300,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 4600,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "waking_after_an_hour_pause_waits_one_interval_from_the_wake",
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 9000,
+          "do": "did_wake",
+          "next_fire": 9900
+        },
+        {
+          "at": 9900,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "resume_chosen_after_the_hour_is_over_does_not_put_the_popup_off",
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_for_an_hour"
+        },
+        {
+          "at": 4000,
+          "do": "resume",
+          "next_fire": 4600
+        },
+        {
+          "at": 4600,
+          "do": "tick",
+          "expect": true
+        }
+      ]
+    },
+    {
+      "name": "changes_during_until_resumed_show_nothing",
+      "steps": [
+        {
+          "at": 100,
+          "do": "pause_until_resumed"
+        },
+        {
+          "at": 200,
+          "do": "set_interval",
+          "seconds": 300,
+          "next_fire": null
+        },
+        {
+          "at": 300,
+          "do": "did_wake",
+          "next_fire": null
+        },
+        {
+          "at": 9000,
+          "do": "tick",
+          "expect": false
+        },
+        {
+          "at": 9000,
+          "do": "resume",
+          "next_fire": 9300
         }
       ]
     }

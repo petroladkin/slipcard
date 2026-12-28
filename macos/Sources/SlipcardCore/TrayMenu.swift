@@ -82,6 +82,8 @@ public struct TrayState: Equatable, Sendable {
     public var settingsWarning: String?
     /// The last change from the tray could not be written.
     public var saveProblem: String?
+    /// The last change of the pause could not be written to its state file.
+    public var pauseProblem: String?
     public var settings: Settings
     public var startAtLogin: LoginItem
     /// The last Start at login change failed.
@@ -150,6 +152,7 @@ public struct TrayMenu: Equatable, Sendable {
         var lines: [String] = []
         if let warning = state.settingsWarning { lines.append(warning) }
         if let problem = state.saveProblem { lines.append(problem) }
+        if let problem = state.pauseProblem { lines.append(problem) }
         if let problem = state.loginProblem { lines.append(problem) }
         // Agreed order (StatusKind): Anki failure, inactive machine, pause,
         // outside the schedule, demo mode.

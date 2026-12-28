@@ -427,6 +427,10 @@ import Testing
                 case "pause_until_resumed": s.pauseUntilResumed(now: at)
                 case "resume": s.resume(now: at)
                 case "popup_closed": s.popupClosed(now: at)
+                case "did_wake": s.didWake(now: at)
+                case "set_interval":
+                    settings.intervalMinutes = Int((step["seconds"] as? Double ?? 0) / 60)
+                    s.apply(settings, now: at)
                 case "next_word_now":
                     let shown = s.nextWordNow(now: at)
                     #expect(shown == (step["expect"] as? Bool), "\(label)")

@@ -52,7 +52,18 @@ public struct Scheduler: Sendable {
     public mutating func apply(_ settings: Settings, now: Date) {
         interval = TimeInterval(settings.intervalMinutes * 60)
         quietHours = settings.quietHoursEnabled ? (settings.quietHoursStart, settings.quietHoursEnd) : nil
-        if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
+        restartWait(now: now)
+    }
+
+    /// The wait before the next popup: one interval from `now`, or from the
+    /// end of the hour pause running at `now`.
+    private func wait(from now: Date) -> Phase {
+        let start = pausedUntil.map { max($0, now) } ?? now
+        return .waiting(due: start.addingTimeInterval(interval))
+    }
+
+    private mutating func restartWait(now: Date) {
+        if case .waiting = phase { phase = wait(from: now) }
     }
 
     /// When the app should arm its timer next; nil while a popup is shown.
@@ -87,21 +98,21 @@ public struct Scheduler: Sendable {
 
     /// The popup closed (answered, closed or timed out).
     public mutating func popupClosed(now: Date) {
-        phase = .waiting(due: now.addingTimeInterval(interval))
+        phase = wait(from: now)
     }
 
     public mutating func pauseForAnHour(now: Date) {
         pausedUntilResumed = false
-        let end = now.addingTimeInterval(Self.pauseLength)
-        pausedUntil = end
-        if case .waiting = phase { phase = .waiting(due: end.addingTimeInterval(interval)) }
+        pausedUntil = now.addingTimeInterval(Self.pauseLength)
+        restartWait(now: now)
     }
 
     public mutating func resume(now: Date) {
-        guard pausedUntil != nil || pausedUntilResumed else { return }
+        // An hour that is already over changed the wait when it was chosen.
+        let wasPaused = isPaused(now: now)
         pausedUntil = nil
         pausedUntilResumed = false
-        if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
+        if wasPaused { restartWait(now: now) }
     }
 
     /// No popup until `resume`; "next word now" still works.
@@ -127,7 +138,7 @@ public struct Scheduler: Sendable {
             guard until > now else { return }
             pausedUntilResumed = false
             pausedUntil = until
-            if case .waiting = phase { phase = .waiting(due: until.addingTimeInterval(interval)) }
+            restartWait(now: now)
         }
     }
 
@@ -144,7 +155,7 @@ public struct Scheduler: Sendable {
 
     /// The machine woke up: one interval from now before the next popup.
     public mutating func didWake(now: Date) {
-        if case .waiting = phase { phase = .waiting(due: now.addingTimeInterval(interval)) }
+        restartWait(now: now)
     }
 
     // MARK: quiet hours
