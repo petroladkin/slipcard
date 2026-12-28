@@ -519,10 +519,11 @@ fn watch_pause_end(state: &Rc<App>) {
     let now = now_secs();
     let Some(scheduler::Pause::ForAnHour { until }) = state.flow.borrow().pause(now) else { return };
     let for_timer = state.clone();
-    let id = glib::timeout_add_local_once(Duration::from_secs((until - now) as u64 + 1), move || {
+    // At most a minute at a time: the timer does not count a suspend.
+    let delay = Duration::from_secs((until - now + 1).min(60) as u64);
+    let id = glib::timeout_add_local_once(delay, move || {
         for_timer.pause_timer.borrow_mut().take();
         update_tray(&for_timer);
-        // Still paused if the clock was set back meanwhile.
         watch_pause_end(&for_timer);
     });
     *state.pause_timer.borrow_mut() = Some(id);

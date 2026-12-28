@@ -55,6 +55,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.flow.didWake(now: Date())
                 self.arm()
+                self.updateTray()
+                self.watchPauseEnd()
             }
         }
 
