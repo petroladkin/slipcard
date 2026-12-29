@@ -333,7 +333,7 @@ pub fn save_change(before: &Settings, after: &Settings, path: &Path) -> Result<(
     let Some(Value::Object(mut obj)) = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()) else {
         return Err(SaveError::FileIsInvalid("not a readable JSON object".into()));
     };
-    let mut refused = false;
+    let (mut refused, mut written) = (false, false);
     for ((key, old), (_, new)) in file_values(before).into_iter().zip(file_values(after)) {
         if old == new {
             continue;
@@ -350,8 +350,11 @@ pub fn save_change(before: &Settings, after: &Settings, path: &Path) -> Result<(
             _ => new,
         };
         obj.insert(key.into(), value);
+        written = true;
     }
-    write_object(obj, path)?;
+    if written {
+        write_object(obj, path)?;
+    }
     if refused { Err(SaveError::ScheduleIsRefused) } else { Ok(()) }
 }
 
