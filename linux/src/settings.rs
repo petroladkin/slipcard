@@ -150,7 +150,7 @@ pub fn load(path: &Path) -> Load {
             Load { settings: Settings::default(), file: File::Missing, problems: vec![] }
         }
         Err(_) => Load {
-            settings: Settings::default(),
+            settings: Settings { schedule: last_schedule(path).unwrap_or_default(), ..Settings::default() },
             file: File::Invalid("cannot be read".into()),
             problems: vec![],
         },
@@ -263,12 +263,6 @@ pub fn save_last_schedule(schedule: &Schedule, settings: &Path) -> Result<(), Sa
     write_object(obj, &last_schedule_path(settings))
 }
 
-/// Whether the file has a schedule with a mistake.
-pub fn has_refused_schedule(path: &Path) -> bool {
-    let value: Option<Value> = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok());
-    value.as_ref().and_then(|v| v.get("schedule")).is_some_and(|s| Schedule::from_json(s).is_err())
-}
-
 /// Quiet hours as they were read: off, 22:00 to 08:00, unless the file says
 /// otherwise.
 fn schedule_from_quiet_hours(
@@ -323,6 +317,33 @@ pub fn save(settings: &Settings, path: &Path) -> Result<(), SaveError> {
         if key == "schedule" && refused {
             continue;
         }
+        obj.insert(key.into(), value);
+    }
+    write_object(obj, path)
+}
+
+/// Writes only what differs between `before` and `after`, so that a hand edit
+/// made since the start stays: the rest of the file wins over what the app
+/// has in memory. A schedule switched on or off keeps the file's days.
+pub fn save_change(before: &Settings, after: &Settings, path: &Path) -> Result<(), SaveError> {
+    if !path.exists() {
+        return save(after, path);
+    }
+    let Some(Value::Object(mut obj)) = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()) else {
+        return Err(SaveError::FileIsInvalid("not a readable JSON object".into()));
+    };
+    for ((key, old), (_, new)) in file_values(before).into_iter().zip(file_values(after)) {
+        if old == new {
+            continue;
+        }
+        let value = match obj.get(key) {
+            Some(in_file) if key == "schedule" => {
+                let schedule = Schedule::from_json(in_file).map_err(|_| SaveError::ScheduleIsRefused)?;
+                let days = if before.schedule.days == after.schedule.days { schedule.days } else { after.schedule.days };
+                Schedule { days, ..after.schedule }.to_json()
+            }
+            _ => new,
+        };
         obj.insert(key.into(), value);
     }
     write_object(obj, path)
@@ -522,7 +543,6 @@ mod tests {
         let dir = TempDir::new("refused");
         fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
         fs::write(dir.settings(), br#"{"schedule": {"enabled": true, "days": {"monday": "of"}}}"#).unwrap();
-        assert!(has_refused_schedule(&dir.settings()));
         let mut s = load(&dir.settings()).settings;
         s.interval_minutes = 30;
         s.schedule.enabled = true;
@@ -530,6 +550,26 @@ mod tests {
         let saved = object(&dir.settings());
         assert_eq!(saved["schedule"], serde_json::json!({"enabled": true, "days": {"monday": "of"}}));
         assert_eq!(saved["intervalMinutes"], 30);
+    }
+
+    #[test]
+    fn a_change_from_the_tray_keeps_what_was_edited_by_hand_since_the_start() {
+        let dir = TempDir::new("by-hand");
+        fs::create_dir_all(dir.settings().parent().unwrap()).unwrap();
+        let before = Settings::default();
+        let mut week = Schedule::default().to_json();
+        week["days"]["sunday"] = "off".into();
+        let edited = serde_json::json!({"cardQuery": "deck:Mine", "ankiConnectKey": "k", "schedule": week});
+        fs::write(dir.settings(), edited.to_string()).unwrap();
+        save_change(&before, &Settings { interval_minutes: 30, ..before.clone() }, &dir.settings()).unwrap();
+        let mut expected = edited;
+        expected["intervalMinutes"] = 30.into();
+        assert_eq!(Value::Object(object(&dir.settings())), expected);
+        // The switch keeps the days of the file.
+        let on = Settings { schedule: Schedule { enabled: true, ..before.schedule }, ..before.clone() };
+        save_change(&before, &on, &dir.settings()).unwrap();
+        expected["schedule"]["enabled"] = true.into();
+        assert_eq!(Value::Object(object(&dir.settings())), expected);
     }
 
     #[test]

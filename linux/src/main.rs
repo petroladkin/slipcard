@@ -108,7 +108,7 @@ fn check() -> glib::ExitCode {
         Err(err) => println!("gtk: could not open a display ({err})"),
     }
     let (path, load) = load_settings();
-    println!("settings: {} ({})", path.display(), describe(&load.file));
+    println!("settings: {} ({})", path.display(), describe(&load));
     for problem in &load.problems {
         println!("settings: {problem}");
     }
@@ -120,7 +120,7 @@ fn check() -> glib::ExitCode {
 /// 1 Anki failed.
 fn next_card() -> glib::ExitCode {
     let (path, load) = load_settings();
-    println!("settings: {} ({})", path.display(), describe(&load.file));
+    println!("settings: {} ({})", path.display(), describe(&load));
     for problem in &load.problems {
         println!("settings: {problem}");
     }
@@ -170,7 +170,7 @@ fn next_card() -> glib::ExitCode {
 /// 2 applied but not saved, 1 not a settings action or nothing changed.
 fn tray_action(name: &str) -> glib::ExitCode {
     let (path, load) = load_settings();
-    println!("settings: {} ({})", path.display(), describe(&load.file));
+    println!("settings: {} ({})", path.display(), describe(&load));
     let Some(action) = tray_menu::Action::from_command_line(name) else {
         println!("tray: not a settings action: {name} (interval:N, schedule or start-at-login)");
         return glib::ExitCode::FAILURE;
@@ -206,19 +206,23 @@ fn load_settings() -> (std::path::PathBuf, settings::Load) {
     (path, load)
 }
 
-fn describe(file: &settings::File) -> String {
-    match file {
+fn describe(load: &settings::Load) -> String {
+    match &load.file {
         settings::File::Missing => "no file yet, using the defaults".into(),
         settings::File::Valid => "read".into(),
-        settings::File::Invalid(reason) => format!("invalid: {reason}; using the defaults"),
+        settings::File::Invalid(reason) => {
+            let kept = load.settings.schedule != schedule::Schedule::default();
+            let schedule = if kept { " and the last valid schedule" } else { "" };
+            format!("invalid: {reason}; using the defaults{schedule}")
+        }
     }
 }
 
 /// Logs what reading the settings gave; the tray shows the same state later.
 fn log_settings(path: &std::path::Path, load: &settings::Load) {
     match &load.file {
-        settings::File::Invalid(_) => eprintln!("settings: {}: {}", path.display(), describe(&load.file)),
-        _ => println!("settings: {}: {}", path.display(), describe(&load.file)),
+        settings::File::Invalid(_) => eprintln!("settings: {}: {}", path.display(), describe(&load)),
+        _ => println!("settings: {}: {}", path.display(), describe(&load)),
     }
     for problem in &load.problems {
         eprintln!("settings: {problem}");
@@ -266,19 +270,22 @@ struct App {
 
 /// Writes the schedule into a file that still has quiet hours, and keeps the
 /// schedule in effect for a start with a file whose schedule has a mistake.
-fn keep_schedule(path: &std::path::Path, load: &settings::Load) {
+fn keep_schedule(path: &std::path::Path) {
     match settings::migrate_quiet_hours(path) {
         Ok(true) => println!("settings: the quiet hours are now a weekly schedule"),
         Ok(false) => {}
         Err(e) => eprintln!("settings: {e}"),
     }
-    if load.file == settings::File::Valid && load.schedule_problem().is_none() {
-        remember_schedule(path, &load.settings);
-    }
+    remember_schedule(path);
 }
 
-fn remember_schedule(path: &std::path::Path, settings: &settings::Settings) {
-    if let Err(e) = settings::save_last_schedule(&settings.schedule, path) {
+/// Keeps the schedule that the file has now, if it is a valid one.
+fn remember_schedule(path: &std::path::Path) {
+    let load = settings::load(path);
+    if load.file != settings::File::Valid || load.schedule_problem().is_some() {
+        return;
+    }
+    if let Err(e) = settings::save_last_schedule(&load.settings.schedule, path) {
         eprintln!("settings: cannot keep the schedule: {e}");
     }
 }
@@ -286,7 +293,7 @@ fn remember_schedule(path: &std::path::Path, settings: &settings::Settings) {
 fn run(show_after: Option<u32>) -> glib::ExitCode {
     let (path, load) = load_settings();
     log_settings(&path, &load);
-    keep_schedule(&path, &load);
+    keep_schedule(&path);
     let warning = tray_menu::settings_warning(&load);
     let settings = load.settings;
     let app = gtk::Application::builder().application_id(APP_ID).build();
@@ -496,9 +503,7 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
                 let schedule = if c.settings.schedule.enabled { "on" } else { "off" };
                 let saved = c.save_problem.clone().unwrap_or_else(|| "saved".into());
                 println!("tray: interval {} min, schedule {schedule}; {saved}", c.settings.interval_minutes);
-                if c.save_problem.is_none() && !settings::has_refused_schedule(&state.settings_path) {
-                    remember_schedule(&state.settings_path, &c.settings);
-                }
+                remember_schedule(&state.settings_path);
                 *state.save_problem.borrow_mut() = c.save_problem;
                 *state.settings.borrow_mut() = c.settings;
                 arm(state);

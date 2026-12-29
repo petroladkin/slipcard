@@ -168,7 +168,9 @@ log, and its default is used. A file that is not a JSON object is reported
 schedule), and Slipcard never
 writes over it, so a typo in a hand edit is not lost. When the app changes
 a setting it rewrites the file atomically and keeps every key it does not
-know. On Linux, `slipcard --check` prints the path and what was read.
+know. On Linux it writes only what you changed in the tray, so an edit of the
+file made while the app runs stays, and applies from the next start.
+`slipcard --check` prints the path and what was read.
 
 ## macOS
 

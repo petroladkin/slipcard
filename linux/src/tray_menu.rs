@@ -65,12 +65,7 @@ pub struct Change {
 /// None when `action` does not change the settings.
 pub fn perform(action: Action, on: &Settings, file: &Path) -> Option<Change> {
     let changed = action.applied(on)?;
-    let saved = if action == Action::ToggleSchedule && settings::has_refused_schedule(file) {
-        Err(SaveError::ScheduleIsRefused)
-    } else {
-        settings::save(&changed, file)
-    };
-    let save_problem = match saved {
+    let save_problem = match settings::save_change(on, &changed, file) {
         Ok(()) => None,
         Err(SaveError::FileIsInvalid(_)) => Some("Not saved: the settings file is invalid".to_string()),
         Err(SaveError::ScheduleIsRefused) => {
