@@ -403,6 +403,35 @@ macOS (`SMAppService`); it is only offered in the installed app, not in a
 System Settings → General → Login Items. The state is the system's, read each
 time the menu opens.
 
+
+### Linux packages
+
+`linux/packaging/` builds the packages. Each is built on the system it is for:
+
+```sh
+linux/packaging/build-rpm.sh out     # Fedora 45; also needs rpm-build
+linux/packaging/build-deb.sh out     # Ubuntu 24.04; also needs dpkg-dev, fakeroot
+```
+
+The .rpm takes gtk4-layer-shell from Fedora. Ubuntu 24.04 has no such package,
+so the .deb carries the library inside the program. Build it statically first,
+outside `/usr`, from the v1.3.0 tag of gtk4-layer-shell, and put its `LICENSE`
+next to it:
+
+```sh
+meson setup build --prefix=/opt/gtk4-layer-shell --default-library=static \
+  -Dexamples=false -Ddocs=false -Dtests=false -Dintrospection=false -Dvapi=false
+sudo ninja -C build install && sudo cp LICENSE* /opt/gtk4-layer-shell/
+```
+
+`version.sh` names the version: that of the tag on the commit, or the last tag
+and the number of commits since, which sorts above every earlier build.
+`licences.py` collects the licences of the crates inside the program.
+
+`check-install.sh FILE` installs a package in a throwaway container
+(`fedora:45`, `ubuntu:24.04`), starts the app under a headless Sway and removes
+the package. The unit tests: `python3 -m unittest discover -s linux/packaging`.
+
 ### Linux
 
 ```sh

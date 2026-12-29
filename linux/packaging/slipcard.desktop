@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Slipcard
+Comment=Anki vocabulary cards in a timed popup
+Exec=slipcard
+Icon=accessories-dictionary
+Terminal=false
+Categories=Education;
+StartupNotify=false
