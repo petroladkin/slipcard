@@ -324,7 +324,8 @@ pub fn save(settings: &Settings, path: &Path) -> Result<(), SaveError> {
 
 /// Writes only what differs between `before` and `after`, so that a hand edit
 /// made since the start stays: the rest of the file wins over what the app
-/// has in memory. A schedule switched on or off keeps the file's days.
+/// has in memory. A schedule switched on or off keeps the file's days; one
+/// with a mistake is not touched, which is an error after the rest is written.
 pub fn save_change(before: &Settings, after: &Settings, path: &Path) -> Result<(), SaveError> {
     if !path.exists() {
         return save(after, path);
@@ -332,13 +333,17 @@ pub fn save_change(before: &Settings, after: &Settings, path: &Path) -> Result<(
     let Some(Value::Object(mut obj)) = fs::read(path).ok().and_then(|d| serde_json::from_slice(&d).ok()) else {
         return Err(SaveError::FileIsInvalid("not a readable JSON object".into()));
     };
+    let mut refused = false;
     for ((key, old), (_, new)) in file_values(before).into_iter().zip(file_values(after)) {
         if old == new {
             continue;
         }
         let value = match obj.get(key) {
             Some(in_file) if key == "schedule" => {
-                let schedule = Schedule::from_json(in_file).map_err(|_| SaveError::ScheduleIsRefused)?;
+                let Ok(schedule) = Schedule::from_json(in_file) else {
+                    refused = true;
+                    continue;
+                };
                 let days = if before.schedule.days == after.schedule.days { schedule.days } else { after.schedule.days };
                 Schedule { days, ..after.schedule }.to_json()
             }
@@ -346,7 +351,8 @@ pub fn save_change(before: &Settings, after: &Settings, path: &Path) -> Result<(
         };
         obj.insert(key.into(), value);
     }
-    write_object(obj, path)
+    write_object(obj, path)?;
+    if refused { Err(SaveError::ScheduleIsRefused) } else { Ok(()) }
 }
 
 fn write_object(obj: Map<String, Value>, path: &Path) -> Result<(), SaveError> {

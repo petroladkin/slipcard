@@ -252,6 +252,8 @@ struct App {
     countdown_seconds: u32,
     timer: RefCell<Option<glib::SourceId>>,
     settings: RefCell<settings::Settings>,
+    /// What of them the file has.
+    saved_settings: RefCell<settings::Settings>,
     settings_path: std::path::PathBuf,
     pause_path: std::path::PathBuf,
     settings_warning: Option<String>,
@@ -327,6 +329,7 @@ fn run(show_after: Option<u32>) -> glib::ExitCode {
             countdown_seconds: settings.countdown_seconds,
             timer: RefCell::new(None),
             settings: RefCell::new(settings.clone()),
+            saved_settings: RefCell::new(settings.clone()),
             settings_path: path.clone(),
             pause_path,
             settings_warning: warning.clone(),
@@ -497,7 +500,12 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
             arm(state);
         }
         Action::ToggleSchedule | Action::SetInterval(_) => {
-            let change = tray_menu::perform(action, &state.settings.borrow(), &state.settings_path);
+            let change = tray_menu::perform_since(
+                &state.saved_settings.borrow(),
+                action,
+                &state.settings.borrow(),
+                &state.settings_path,
+            );
             if let Some(c) = change {
                 state.flow.borrow_mut().apply(&c.settings, now_secs());
                 let schedule = if c.settings.schedule.enabled { "on" } else { "off" };
@@ -505,6 +513,7 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
                 println!("tray: interval {} min, schedule {schedule}; {saved}", c.settings.interval_minutes);
                 remember_schedule(&state.settings_path);
                 *state.save_problem.borrow_mut() = c.save_problem;
+                *state.saved_settings.borrow_mut() = c.saved;
                 *state.settings.borrow_mut() = c.settings;
                 arm(state);
             }

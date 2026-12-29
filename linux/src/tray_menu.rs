@@ -58,14 +58,28 @@ impl Action {
 pub struct Change {
     /// The settings now in effect (in memory even if not written).
     pub settings: Settings,
+    /// What of them the file has: a change that could not be written is
+    /// written with the next one.
+    pub saved: Settings,
     /// Why the file was not written, for the tray; None when it was.
     pub save_problem: Option<String>,
 }
 
 /// None when `action` does not change the settings.
 pub fn perform(action: Action, on: &Settings, file: &Path) -> Option<Change> {
+    perform_since(on, action, on, file)
+}
+
+/// `perform` when the file last had `saved`, which may lag behind `on`.
+pub fn perform_since(saved: &Settings, action: Action, on: &Settings, file: &Path) -> Option<Change> {
     let changed = action.applied(on)?;
-    let save_problem = match settings::save_change(on, &changed, file) {
+    let result = settings::save_change(saved, &changed, file);
+    let saved = match result {
+        Ok(()) => changed.clone(),
+        Err(SaveError::ScheduleIsRefused) => Settings { schedule: saved.schedule, ..changed.clone() },
+        Err(_) => saved.clone(),
+    };
+    let save_problem = match result {
         Ok(()) => None,
         Err(SaveError::FileIsInvalid(_)) => Some("Not saved: the settings file is invalid".to_string()),
         Err(SaveError::ScheduleIsRefused) => {
@@ -73,7 +87,7 @@ pub fn perform(action: Action, on: &Settings, file: &Path) -> Option<Change> {
         }
         Err(SaveError::CannotWrite(_)) => Some("Not saved: the settings file cannot be written".to_string()),
     };
-    Some(Change { settings: changed, save_problem })
+    Some(Change { settings: changed, saved, save_problem })
 }
 
 /// Whether Slipcard starts at login, as the system reports it.
@@ -379,6 +393,30 @@ mod tests {
         let m = menu(&TrayState { anki: State::Connected, login_problem: Some("Start at login: no".into()), ..TrayState::default() });
         assert_eq!(m.state_lines.first().map(String::as_str), Some("Start at login: no"));
         assert_eq!(item(&m, "Start at login: no").unwrap().kind, Kind::Info);
+    }
+
+    #[test]
+    fn a_change_that_was_not_saved_is_saved_with_the_next_one() {
+        let file = std::env::temp_dir().join(format!("slipcard-retry-{}.json", std::process::id()));
+        let on = Settings::default();
+        std::fs::write(&file, "{,}").unwrap();
+        let first = perform_since(&on, Action::SetInterval(30), &on, &file).unwrap();
+        assert!(first.save_problem.is_some());
+        // Mended by hand, then a week with a mistake: only the interval fits.
+        let week = r#"{"schedule": {"enabled": false, "days": {"monday": "of"}}}"#;
+        std::fs::write(&file, week).unwrap();
+        let second = perform_since(&first.saved, Action::ToggleSchedule, &first.settings, &file).unwrap();
+        assert_eq!(second.save_problem.unwrap(), "Not saved: the schedule in the settings file has a mistake");
+        assert_eq!(settings::load(&file).settings.interval_minutes, 30);
+        // The warning stays while the switch is not in the file.
+        let third = perform_since(&second.saved, Action::SetInterval(5), &second.settings, &file).unwrap();
+        assert!(third.save_problem.is_some());
+        std::fs::write(&file, "{}").unwrap();
+        let fourth = perform_since(&third.saved, Action::SetInterval(10), &third.settings, &file).unwrap();
+        assert_eq!((fourth.save_problem, &fourth.saved), (None, &fourth.settings));
+        let loaded = settings::load(&file).settings;
+        assert!(loaded.schedule.enabled && loaded.interval_minutes == 10);
+        std::fs::remove_file(&file).unwrap();
     }
 
     #[test]
