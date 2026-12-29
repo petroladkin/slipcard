@@ -178,6 +178,8 @@ pub struct PopupModel {
     stage: Stage,
     /// The Close button's countdown; it stops for good on a reaction.
     countdown: Countdown,
+    /// Where the pointer was first seen.
+    first_seen: Option<(f64, f64)>,
 }
 
 impl PopupModel {
@@ -188,6 +190,7 @@ impl PopupModel {
             front: plain(&card.question_html),
             back: plain(&card.answer_html),
             card,
+            first_seen: None,
             stage: Stage::Front,
             countdown: Countdown::new(countdown_seconds, shown_at_ms),
         }
@@ -214,8 +217,14 @@ impl PopupModel {
 
     /// The pointer moved over the popup: the user reacted, so the countdown
     /// stops for good. True when it stopped now (redraw the button). A
-    /// pointer that only rests where the popup appeared sends no motion.
-    pub fn pointer_moved(&mut self) -> bool {
+    /// pointer that only rests where the popup appeared is not a reaction:
+    /// KWin tells where it is with an event that looks like motion, so the
+    /// first place only counts once the pointer is away from it.
+    pub fn pointer_at(&mut self, x: f64, y: f64) -> bool {
+        let (first_x, first_y) = *self.first_seen.get_or_insert((x, y));
+        if (x - first_x).abs() <= 1.0 && (y - first_y).abs() <= 1.0 {
+            return false;
+        }
         if self.countdown.is_stopped() {
             return false;
         }
@@ -522,14 +531,28 @@ mod tests {
     #[test]
     fn pointer_over_the_popup_stops_the_countdown_for_good() {
         let mut m = model();
-        assert!(m.pointer_moved());
+        assert!(!m.pointer_at(10.0, 10.0));
+        assert!(m.pointer_at(12.0, 10.0));
         assert_eq!(m.close_label(T0 + 1_000), "Close");
         assert!(!m.tick(T0 + 30_000));
         assert!(!m.tick(T0 + 3_600_000));
         assert_eq!(m.stage(), &Stage::Front);
         // Moving again changes nothing: it never restarts.
-        assert!(!m.pointer_moved());
+        assert!(!m.pointer_at(50.0, 10.0));
         assert_eq!(m.close_label(T0 + 3_600_000), "Close");
+    }
+
+    #[test]
+    fn a_pointer_resting_under_the_popup_does_not_stop_the_countdown() {
+        let mut m = model();
+        assert!(!m.pointer_at(200.0, 100.0));
+        // The same place again is a redraw, not a hand.
+        assert!(!m.pointer_at(200.0, 100.0));
+        assert!(!m.pointer_at(200.4, 100.0));
+        assert_ne!(m.close_label(T0 + 5_000), "Close");
+        // A slow hand counts too, once it is away from that place.
+        assert!(m.pointer_at(201.5, 100.0));
+        assert_eq!(m.close_label(T0 + 5_200), "Close");
     }
 
     #[test]

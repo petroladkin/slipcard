@@ -20,3 +20,4 @@ All notable changes are listed here. The format follows
 - A Claude Desktop extension (`claude-desktop/`, built with `claude-desktop/build.sh`) that asks for the Anki server's MCP address at install and bridges Claude Desktop to it; plain Node, no dependencies.
 - Linux: a weekly schedule instead of quiet hours. Each weekday is a day off or has one active range; the tray says when the next popup comes. Quiet hours in the settings file are taken over at the first start. After the hours without popups the first one now comes when they end, not one interval later.
 - Linux: Open settings file also works when the default editor runs in a terminal such as foot, Alacritty or kitty; when nothing can open the file, the menu says so.
+- Linux: on KDE Plasma a pointer that only rests where the popup appears no longer stops its countdown, and the corners of the popup are clean. Tried on Fedora 45 with Plasma: the popup, the tray menu and Start at login work.

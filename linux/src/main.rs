@@ -45,7 +45,7 @@ use flow::{PopupFlow, PopupModel, Step};
 
 const APP_ID: &str = "io.github.petroladkin.Slipcard";
 const CSS: &str = "
-.slipcard { border-radius: 14px; padding: 24px; }
+.slipcard { border-radius: 14px; padding: 24px; box-shadow: none; }
 .slipcard .word { font-size: 28pt; font-weight: 600; }
 .slipcard .error { color: #c01c28; }
 ";
@@ -758,15 +758,19 @@ fn present(state: &Rc<App>, card: anki::Card) {
         });
     }
     // The pointer moving over the popup is a reaction: it stops the countdown.
-    // Only motion counts; a pointer resting where the popup appears does not.
+    // A pointer resting where the popup appears does not.
     {
         let (m, w) = (model.clone(), w.clone());
-        let motion = gtk::EventControllerMotion::new();
-        motion.connect_motion(move |_, _, _| {
-            if m.borrow_mut().pointer_moved() {
+        let pointer_at = move |x, y| {
+            let stopped = m.borrow_mut().pointer_at(x, y);
+            if stopped {
                 render(&w, &m.borrow());
             }
-        });
+        };
+        let motion = gtk::EventControllerMotion::new();
+        let entered = pointer_at.clone();
+        motion.connect_enter(move |_, x, y| entered(x, y));
+        motion.connect_motion(move |_, x, y| pointer_at(x, y));
         window.add_controller(motion);
     }
 
