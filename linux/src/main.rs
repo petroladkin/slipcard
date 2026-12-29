@@ -20,6 +20,7 @@ mod autostart;
 mod card_text;
 mod countdown;
 mod flow;
+mod open_file;
 mod schedule;
 #[allow(dead_code)]
 mod pause_state;
@@ -260,6 +261,7 @@ struct App {
     /// The XDG autostart entry: its presence is "Start at login".
     autostart_path: std::path::PathBuf,
     login_problem: RefCell<Option<String>>,
+    open_problem: RefCell<Option<String>>,
 }
 
 /// Writes the schedule into a file that still has quiet hours, and keeps the
@@ -329,6 +331,7 @@ fn run(show_after: Option<u32>) -> glib::ExitCode {
             shown_menu: RefCell::new(None),
             autostart_path: autostart::path(|name| std::env::var(name).ok()),
             login_problem: RefCell::new(None),
+            open_problem: RefCell::new(None),
         });
         arm(&state);
         watch_pause_end(&state);
@@ -387,6 +390,7 @@ fn tray_state(state: &App) -> tray_menu::TrayState {
     );
     t.start_at_login = login_item(&state.autostart_path);
     t.login_problem = state.login_problem.borrow().clone();
+    t.open_problem = state.open_problem.borrow().clone();
     t.pause_problem = state.pause_problem.borrow().clone();
     t
 }
@@ -518,10 +522,11 @@ fn open_settings_file(state: &App) {
             eprintln!("settings: cannot create {}: {e}", path.display());
         }
     }
-    let uri = gio::File::for_path(path).uri();
-    if let Err(e) = gio::AppInfo::launch_default_for_uri(&uri, None::<&gio::AppLaunchContext>) {
+    let opened = open_file::open(path);
+    if let Err(e) = &opened {
         eprintln!("settings: cannot open {}: {e}", path.display());
     }
+    *state.open_problem.borrow_mut() = opened.err().map(|e| format!("Cannot open the settings file: {e}"));
 }
 
 fn next_word_now(state: &Rc<App>) {

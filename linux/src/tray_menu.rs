@@ -115,6 +115,8 @@ pub struct TrayState {
     pub start_at_login: LoginItem,
     /// The last Start at login change failed.
     pub login_problem: Option<String>,
+    /// The settings file could not be opened from the menu.
+    pub open_problem: Option<String>,
     /// The line for "this machine is not the active one", when it holds.
     pub inactive_machine: Option<String>,
     /// When the next popup comes, while the schedule is on.
@@ -136,6 +138,7 @@ impl Default for TrayState {
             settings: Settings::default(),
             start_at_login: LoginItem::Unavailable,
             login_problem: None,
+            open_problem: None,
             inactive_machine: None,
             schedule_line: None,
             demo_mode: None,
@@ -232,6 +235,7 @@ impl TrayMenu {
         lines.extend(state.save_problem.clone());
         lines.extend(state.pause_problem.clone());
         lines.extend(state.login_problem.clone());
+        lines.extend(state.open_problem.clone());
         // Agreed order (StatusKind): Anki failure, inactive machine, pause,
         // outside the schedule, demo mode.
         lines.push(state.anki.to_string());
@@ -380,6 +384,12 @@ mod tests {
         let m = menu(&TrayState { anki: State::Connected, login_problem: Some("Start at login: no".into()), ..TrayState::default() });
         assert_eq!(m.state_lines.first().map(String::as_str), Some("Start at login: no"));
         assert_eq!(item(&m, "Start at login: no").unwrap().kind, Kind::Info);
+    }
+
+    #[test]
+    fn a_file_that_does_not_open_is_a_state_line() {
+        let m = menu(&TrayState { anki: State::Connected, open_problem: Some("Cannot open".into()), ..TrayState::default() });
+        assert_eq!(m.state_lines, ["Cannot open", "Connected to Anki"]);
     }
 
     #[test]
