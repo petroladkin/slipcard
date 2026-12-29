@@ -223,6 +223,10 @@ above), with a settings file that points at it, for example
    once and the popup stays, also after the countdown would have ended. A
    new popup again, and press Show: the same. A pointer that only rests
    where the popup appears, without moving, does not stop the countdown.
+   On KDE Plasma try this with the pointer in the middle of the screen: KWin
+   reports a resting pointer too. Known on Plasma: the popup is centred in the
+   space that the panel leaves free, and right after a pause starts the menu
+   can draw "Paused until resumed" like a title.
 9. The menu bar item: its menu shows the state first ("Connected to Anki",
    "10 cards due" right after a reset), then Next word now, Next word in 5 s,
    Pause for an hour, Pause until resumed, Quiet hours 22:00–08:00, Interval (5, 10, 15, 30,

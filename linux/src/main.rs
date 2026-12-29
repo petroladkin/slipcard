@@ -537,6 +537,7 @@ fn open_settings_file(state: &App) {
                 // The new file has everything, also what could not be saved before.
                 *state.saved_settings.borrow_mut() = state.settings.borrow().clone();
                 *state.save_problem.borrow_mut() = None;
+                remember_schedule(path);
             }
             Err(e) => eprintln!("settings: cannot create {}: {e}", path.display()),
         }
