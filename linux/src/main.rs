@@ -532,8 +532,13 @@ fn tray_event(state: &Rc<App>, event: tray::Event) {
 fn open_settings_file(state: &App) {
     let path = &state.settings_path;
     if !path.exists() {
-        if let Err(e) = settings::save(&state.settings.borrow(), path) {
-            eprintln!("settings: cannot create {}: {e}", path.display());
+        match settings::save(&state.settings.borrow(), path) {
+            Ok(()) => {
+                // The new file has everything, also what could not be saved before.
+                *state.saved_settings.borrow_mut() = state.settings.borrow().clone();
+                *state.save_problem.borrow_mut() = None;
+            }
+            Err(e) => eprintln!("settings: cannot create {}: {e}", path.display()),
         }
     }
     let opened = open_file::open(path);
