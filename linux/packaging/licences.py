@@ -30,8 +30,8 @@ def texts(package):
     if package["name"] in KEPT:
         return [(Path(__file__).parent / KEPT[package["name"]]).read_text().strip()]
     folder = Path(package["manifest_path"]).parent
-    return [f.read_text(errors="replace").strip() for f in sorted(folder.iterdir())
-            if f.is_file() and f.name.lower().startswith(NAMES)]
+    return [f.read_text(errors="replace").strip() for f in sorted(folder.rglob("*"))
+            if f.is_file() and f.suffix not in (".rs", ".toml", ".py") and f.name.lower().startswith(NAMES)]
 
 
 def main():

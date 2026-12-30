@@ -424,13 +424,14 @@ meson setup build --prefix=/opt/gtk4-layer-shell --default-library=static \
 sudo ninja -C build install && sudo cp LICENSE* /opt/gtk4-layer-shell/
 ```
 
-`version.sh` names the version: that of the tag on the commit, or the last tag
-and the number of commits since, which sorts above every earlier build.
+`version.sh` names the version: that of the release tag on the commit, or the
+newest release tag and the number of commits it does not have, which sorts
+above the release and every earlier build.
 `licences.py` collects the licences of the crates inside the program.
 
 `check-install.sh FILE` installs a package in a throwaway container
-(`fedora:45`, `ubuntu:24.04`), starts the app under a headless Sway and removes
-the package. The unit tests: `python3 -m unittest discover -s linux/packaging`.
+(`fedora:45`, `ubuntu:24.04`), runs `slipcard --check` under a headless Sway
+and removes the package. The unit tests: `python3 -m unittest discover -s linux/packaging`.
 
 ### Linux
 

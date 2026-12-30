@@ -33,7 +33,9 @@ class Version(unittest.TestCase):
 
     def commit(self, count=1):
         for _ in range(count):
-            self.git("commit", "--allow-empty", "-q", "-m", "x")
+            # Two equal commits made within one second would be the same commit.
+            self.made = getattr(self, "made", 0) + 1
+            self.git("commit", "--allow-empty", "-q", "-m", f"commit {self.made}")
 
     def version(self):
         return subprocess.run(["sh", str(self.repo / "version.sh")], check=True, capture_output=True, text=True).stdout.strip()
@@ -55,6 +57,37 @@ class Version(unittest.TestCase):
         self.assertEqual(versions[-1], "0.1.1")
         for earlier, later in zip(versions, versions[1:]):
             self.assertTrue(all(newer(later, earlier)), (later, earlier))
+
+    def test_a_release_tagged_on_main_counts_for_dev(self):
+        self.commit(3)
+        self.git("branch", "-M", "dev")
+        before = self.version()
+        self.git("checkout", "-q", "-b", "main")
+        self.commit()
+        self.git("tag", "v0.1.0")
+        self.git("checkout", "-q", "dev")
+        self.commit()
+        after = self.version()
+        self.assertTrue(after.startswith("0.1.0+1.g"), after)
+        self.assertTrue(all(newer(after, "0.1.0")) and all(newer("0.1.0", before)))
+        self.commit()
+        self.assertTrue(all(newer(self.version(), after)))
+
+    def test_ten_comes_after_nine_and_pre_releases_do_not_count(self):
+        self.commit()
+        for tag in ("v0.9.0", "v0.10.0", "v0.11.0-rc1"):
+            self.git("tag", tag)
+        self.assertEqual(self.version(), "0.10.0")
+
+    def test_changes_that_are_not_committed_show(self):
+        self.git("add", "version.sh")
+        self.commit()
+        self.git("tag", "v0.1.0")
+        with (self.repo / "version.sh").open("a") as f:
+            f.write("# changed\n")
+        self.assertEqual(self.version(), "0.1.0+dirty")
+        self.commit()
+        self.assertRegex(self.version(), r"^0\.1\.0\+1\.g[0-9a-f]{7}\.dirty$")
 
     def test_other_tags_do_not_count(self):
         self.commit()

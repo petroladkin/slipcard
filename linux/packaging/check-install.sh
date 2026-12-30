@@ -1,10 +1,12 @@
 #!/bin/sh
-# Installs a package into a clean system, starts the app under a headless Sway
-# and removes the package: check-install.sh FILE. Changes the system it runs
-# in, so only as root in a throwaway container (fedora:45, ubuntu:24.04).
+# Installs a package into a clean system, runs `slipcard --check` under a
+# headless Sway and removes the package:
+#   THROWAWAY_SYSTEM=yes check-install.sh FILE
+# Changes the system it runs in, so only as root in a throwaway container
+# (fedora:45, ubuntu:24.04). scripts/test-sway/test_popup.py checks the popup.
 set -eu
 file=$(realpath "$1")
-[ -f /.dockerenv ] || [ -n "${container:-}" ] || [ -n "${CI:-}" ] || { echo "check-install.sh: not a container" >&2; exit 1; }
+[ "${THROWAWAY_SYSTEM:-}" = yes ] || { echo "check-install.sh: set THROWAWAY_SYSTEM=yes in a container that may be spoilt" >&2; exit 1; }
 paths="/usr/bin/slipcard /usr/share/applications/io.github.petroladkin.Slipcard.desktop"
 case $file in
   *.rpm) dnf -y -q install "$file" >/dev/null 2>&1; docs=/usr/share/licenses/slipcard ;;
